@@ -134,3 +134,25 @@ func TestTruncatedCover(t *testing.T) {
 		t.Fatal("accepted incomplete image")
 	}
 }
+func TestCoverGrowingDuringDownload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cover.png")
+	var data bytes.Buffer
+	if err := png.Encode(&data, sampleCover(0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The old prefix is a complete PNG. A successful decode alone does not
+	// establish that the file still matches the inspected metadata.
+	if err := os.WriteFile(path, append(data.Bytes(), 1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if readCover(path, before) != nil {
+		t.Fatal("decoded a thumbnail that was still being written")
+	}
+}

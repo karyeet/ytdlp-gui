@@ -85,7 +85,7 @@ func readCover(path string, expected os.FileInfo) image.Image {
 	}
 	defer f.Close()
 	current, err := f.Stat()
-	if err != nil || !os.SameFile(expected, current) {
+	if err != nil || current.Size() != expected.Size() || !current.ModTime().Equal(expected.ModTime()) || !os.SameFile(expected, current) {
 		return nil
 	}
 	config, _, err := image.DecodeConfig(io.NewSectionReader(f, 0, expected.Size()))
