@@ -69,6 +69,7 @@ type window struct {
 	win                    fyne.Window
 	media, quality, format *widget.Select
 	folder                 string
+	folderButton           *widget.Button
 	entry                  *widget.Entry
 	count, empty           *widget.Label
 	list                   *widget.List
@@ -84,7 +85,10 @@ type window struct {
 }
 
 func main() {
-	a := app.NewWithID("com.github.karyeet.ytdlp-gui")
+	run(app.NewWithID("com.github.karyeet.ytdlp-gui"))
+}
+
+func run(a fyne.App) {
 	a.Settings().SetTheme(greenTheme{theme.DefaultTheme()})
 	a.SetIcon(appIcon)
 	w := &window{app: a, win: a.NewWindow("yt-dlp GUI")}
@@ -173,31 +177,17 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.quality.PlaceHolder = "2160p"
 	w.format.PlaceHolder = "Original"
 	w.media.SetSelectedIndex(0)
-	home, _ := os.UserHomeDir()
-	w.folder = w.app.Preferences().StringWithFallback("folder", filepath.Join(home, "Downloads"))
-	folder := quietButton("", theme.MenuDropDownIcon(), nil)
-	folder.IconPlacement = widget.ButtonIconTrailingText
-	updateFolder := func() {
-		name := filepath.Base(w.folder)
-		if chars := []rune(name); len(chars) > 13 {
-			name = string(chars[:12]) + "…"
-		}
-		folder.SetText(name)
+	w.folder = w.app.Preferences().String("folder")
+	if !localPath(w.folder) {
+		home, _ := os.UserHomeDir()
+		w.folder = filepath.Join(home, "Downloads")
 	}
-	updateFolder()
+	folder := quietButton("", theme.MenuDropDownIcon(), nil)
+	w.folderButton = folder
+	folder.IconPlacement = widget.ButtonIconTrailingText
+	w.updateFolderLabel()
 	folder.OnTapped = func() {
-		picker := dialog.NewFolderOpen(func(dir fyne.ListableURI, err error) {
-			if err != nil {
-				dialog.ShowError(err, w.win)
-				return
-			}
-			if dir == nil {
-				return
-			}
-			w.folder = filepath.FromSlash(dir.Path())
-			w.app.Preferences().SetString("folder", w.folder)
-			updateFolder()
-		}, w.win)
+		picker := dialog.NewFolderOpen(w.selectFolder, w.win)
 		if location, err := storage.ListerForURI(storage.NewFileURI(w.folder)); err == nil {
 			picker.SetLocation(location)
 		}
@@ -259,7 +249,37 @@ func (w *window) footer() fyne.CanvasObject {
 	return container.NewPadded(container.NewPadded(container.NewBorder(nil, nil, container.NewHBox(home, back, next), container.NewGridWrap(fyne.NewSize(68, 34), goButton), w.entry)))
 }
 
+func (w *window) updateFolderLabel() {
+	name := filepath.Base(w.folder)
+	if chars := []rune(name); len(chars) > 13 {
+		name = string(chars[:12]) + "…"
+	}
+	w.folderButton.SetText(name)
+}
+
+func (w *window) selectFolder(dir fyne.ListableURI, err error) {
+	if err != nil {
+		dialog.ShowError(err, w.win)
+		return
+	}
+	if dir == nil {
+		return
+	}
+	path := filepath.FromSlash(dir.Path())
+	if dir.Scheme() != "file" || !localPath(path) {
+		dialog.ShowInformation("Invalid folder", "Choose a local folder.", w.win)
+		return
+	}
+	w.folder = path
+	w.app.Preferences().SetString("folder", path)
+	w.updateFolderLabel()
+}
+
 func (w *window) openFolder(path string) {
+	if !localPath(path) {
+		dialog.ShowInformation("Invalid folder", "Choose a local folder.", w.win)
+		return
+	}
 	if err := os.MkdirAll(path, 0755); err != nil {
 		dialog.ShowError(err, w.win)
 		return
