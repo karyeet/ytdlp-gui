@@ -1,0 +1,14 @@
+Extract the entire archive to a dedicated application directory. Keep your media in a separate folder. Start ytdlp-gui. The first download of each session checks the official yt-dlp release for a newer signed checksum list. A verified update is stored in the user cache. Offline use falls back to a verified local copy. The GUI checks all four bundled tools before downloading.
+
+This package includes separate FFmpeg and ffprobe programs built with LAME for MP3 encoding, Deno and yt-dlp. FFmpeg supports local remuxing and audio conversion with a limited set of codecs. Network input through FFmpeg, live capture and video encoding are unavailable.
+
+FFmpeg (LGPL 2.1 or later) https://ffmpeg.org/
+LAME (LGPL) https://lame.sourceforge.io/
+Deno (MIT) https://github.com/denoland/deno
+yt-dlp https://github.com/yt-dlp/yt-dlp#license
+
+See licenses/ for license texts. The matching source archives for FFmpeg, LAME and yt-dlp and the FFmpeg build instructions are in ytdlp-gui-tool-sources.tar.gz alongside this download. To rebuild the standalone media tools, extract that archive and run the following from its directory with the desired target and an absolute output directory.
+
+bash media.sh linux-amd64 "$PWD" "$PWD/rebuilt"
+
+The other targets are windows-amd64 (cross-compile with MinGW-w64 on Linux), macos-amd64 and macos-arm64 (native Apple toolchain). The GUI validates the original packaged hashes. For custom builds, rebuild the GUI with scripts/package.sh from the project repository.

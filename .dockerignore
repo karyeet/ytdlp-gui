@@ -3,3 +3,7 @@
 !go.mod
 !go.sum
 !*.go
+!scripts/
+scripts/*
+!scripts/*.sh
+!scripts/NOTICE.txt

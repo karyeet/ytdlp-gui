@@ -5,18 +5,21 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '37 7 * * *'
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: github.event_name != 'schedule'
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Set build version
@@ -37,7 +40,7 @@ jobs:
         run: |
           docker build --build-arg VERSION="$VERSION" --build-arg REPOSITORY="$GITHUB_REPOSITORY" \
             --output type=local,dest=dist .
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         if: runner.os == 'macOS'
         with:
           go-version: '1.27.x'
@@ -45,10 +48,13 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           go test ./...
-          mkdir -p dist
-          go build -trimpath -ldflags "-s -w -X main.version=$VERSION -X main.repository=$GITHUB_REPOSITORY" -o ytdlp-gui .
-          tar -czf "dist/ytdlp-gui-macos-$(go env GOARCH).tar.gz" ytdlp-gui
-      - uses: actions/upload-artifact@v7
+          target=macos-$(go env GOARCH)
+          bash scripts/fetch.sh sources "$RUNNER_TEMP/sources"
+          bash scripts/media.sh "$target" "$RUNNER_TEMP/sources" "$RUNNER_TEMP/bundle"
+          bash scripts/fetch.sh "$target" "$RUNNER_TEMP/bundle"
+          bash scripts/package.sh "$target" "$RUNNER_TEMP/bundle" "$PWD/dist"
+          bash scripts/verify.sh "$RUNNER_TEMP/bundle"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ytdlp-gui-${{ runner.os }}
           path: dist/*
@@ -64,10 +70,10 @@ jobs:
     env:
       CGO_ENABLED: '0'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27.x'
       - name: Require every application statement to run
@@ -79,42 +85,62 @@ jobs:
             total += $2
             if ($2 > 0 && $3 == 0) { print "Uncovered:", $1; missed += $2 }
           } END { exit (total == 0 || missed != 0) }' coverage.out
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: coverage-${{ runner.os }}
           path: coverage.out
-      - name: Exercise real yt-dlp against a local media fixture
+      - name: Verify modules and scan for known Go vulnerabilities
+        shell: bash
+        run: |
+          go mod verify
+          go mod tidy -diff
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          govulncheck -tags ci ./...
+      - name: Check for new tool releases
+        if: github.event_name == 'schedule' && runner.os == 'Linux'
+        run: python3 scripts/updates.py
+
+  package-test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ytdlp-gui-Linux
+          path: dist
+      - name: Verify and exercise the packaged tools
         shell: bash
         run: |
           set -euo pipefail
-          base=https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12
-          asset=yt-dlp_linux
-          if [[ "$RUNNER_OS" == Windows ]]; then asset=yt-dlp.exe; fi
-          tools=$(mktemp -d)
-          (
-            cd "$tools"
-            curl -fsSL --retry 3 "$base/SHA2-256SUMS" -o checksums
-            curl -fsSL --retry 3 "$base/$asset" -o "$asset"
-            awk -v file="$asset" '$2 == file { print }' checksums | sha256sum -c -
-            if [[ "$RUNNER_OS" == Linux ]]; then
-              mv yt-dlp_linux yt-dlp
-              chmod +x yt-dlp
-            fi
-          )
-          export PATH="$tools:$PATH"
-          go test -count=1 -tags ci,integration -mod=readonly -run '^TestLocalDownload$' -v ./...
+          mkdir bundle
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            unzip -q dist/ytdlp-gui-windows-amd64.zip -d bundle
+          else
+            tar xzf dist/ytdlp-gui-linux-amd64.tar.gz -C bundle
+          fi
+          bash scripts/verify.sh "$PWD/bundle"
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build, test]
+    needs: [build, test, package-test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: ytdlp-gui-*
           merge-multiple: true
@@ -123,7 +149,7 @@ jobs:
         working-directory: dist
         run: sha256sum ytdlp-gui-* > SHA256SUMS
       - name: Attest release files and checksums
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: 'dist/*'
       - name: Publish release
