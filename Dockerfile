@@ -1,4 +1,4 @@
-FROM golang:1.27-bookworm AS dev
+FROM golang:1.27-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS dev
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc-mingw-w64-x86-64 libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev \
     xz-utils zip unzip pkg-config python3 \
@@ -13,7 +13,8 @@ FROM dev AS sources
 COPY scripts/ scripts/
 RUN bash scripts/fetch.sh sources /sources && \
     mkdir /out && cp scripts/media.sh scripts/fetch.sh /sources/ && \
-    tar -czf /out/ytdlp-gui-tool-sources.tar.gz -C /sources .
+    tar -czf /out/ytdlp-gui-tool-sources.tar.gz -C /sources \
+      ffmpeg-9.1.tar.xz lame_3.100.orig.tar.gz yt-dlp.tar.gz media.sh fetch.sh
 
 FROM sources AS linux
 RUN bash scripts/media.sh linux-amd64 /sources /linux && \

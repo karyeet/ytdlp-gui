@@ -5,5 +5,7 @@
 !*.go
 !scripts/
 scripts/*
-!scripts/*.sh
+!scripts/fetch.sh
+!scripts/media.sh
+!scripts/package.sh
 !scripts/NOTICE.txt

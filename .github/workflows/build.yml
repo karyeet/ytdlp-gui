@@ -22,6 +22,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Check workflow guards
+        if: runner.os == 'Linux'
+        run: python3 scripts/test_ci.py
       - name: Set build version
         shell: bash
         run: |
@@ -54,10 +57,17 @@ jobs:
           bash scripts/fetch.sh "$target" "$RUNNER_TEMP/bundle"
           bash scripts/package.sh "$target" "$RUNNER_TEMP/bundle" "$PWD/dist"
           bash scripts/verify.sh "$RUNNER_TEMP/bundle"
+      - name: Reject unexpected files and credentials before upload
+        run: python3 scripts/audit.py dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ytdlp-gui-${{ runner.os }}
-          path: dist/*
+          path: |
+            dist/ytdlp-gui-linux-amd64.tar.gz
+            dist/ytdlp-gui-windows-amd64.zip
+            dist/ytdlp-gui-macos-arm64.tar.gz
+            dist/ytdlp-gui-macos-amd64.tar.gz
+            dist/ytdlp-gui-tool-sources.tar.gz
           if-no-files-found: error
 
   test:
@@ -80,13 +90,13 @@ jobs:
         shell: bash
         run: |
           go test -count=1 -tags ci -mod=readonly -coverprofile=coverage.out ./...
+          if [[ "$RUNNER_OS" == Windows ]]; then python scripts/audit.py coverage.out; else python3 scripts/audit.py coverage.out; fi
           go tool cover -func=coverage.out
           awk 'NR > 1 {
             total += $2
-            if ($2 > 0 && $3 == 0) { print "Uncovered:", $1; missed += $2 }
+            if ($2 > 0 && $3 == 0) { missed += $2 }
           } END { exit (total == 0 || missed != 0) }' coverage.out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always()
         with:
           name: coverage-${{ runner.os }}
           path: coverage.out
@@ -141,19 +151,38 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: ytdlp-gui-*
-          merge-multiple: true
+          name: ytdlp-gui-Linux
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ytdlp-gui-macOS
           path: dist
       - name: Compute checksums
         working-directory: dist
-        run: sha256sum ytdlp-gui-* > SHA256SUMS
+        run: |
+          set -euo pipefail
+          mac=ytdlp-gui-macos-arm64.tar.gz
+          if [[ ! -f "$mac" ]]; then mac=ytdlp-gui-macos-amd64.tar.gz; fi
+          files=(ytdlp-gui-linux-amd64.tar.gz ytdlp-gui-windows-amd64.zip ytdlp-gui-tool-sources.tar.gz "$mac")
+          for file in "${files[@]}"; do
+            [[ -f "$file" && ! -L "$file" ]] || exit 1
+          done
+          echo "MAC_ASSET=$mac" >> "$GITHUB_ENV"
+          sha256sum "${files[@]}" > SHA256SUMS
       - name: Attest release files and checksums
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
-          subject-path: 'dist/*'
+          subject-path: |
+            dist/ytdlp-gui-linux-amd64.tar.gz
+            dist/ytdlp-gui-windows-amd64.zip
+            dist/ytdlp-gui-tool-sources.tar.gz
+            dist/${{ env.MAC_ASSET }}
+            dist/SHA256SUMS
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            dist/ytdlp-gui-linux-amd64.tar.gz dist/ytdlp-gui-windows-amd64.zip \
+            dist/ytdlp-gui-tool-sources.tar.gz "dist/$MAC_ASSET" dist/SHA256SUMS \
             --verify-tag --generate-notes --title "yt-dlp GUI $GITHUB_REF_NAME"

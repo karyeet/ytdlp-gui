@@ -69,7 +69,7 @@ func TestLocalDownload(t *testing.T) {
 		if p.status != "" && !gotCover {
 			t.Error("missing thumbnail during download")
 		}
-		t.Logf("title=%q status=%q meta=%+v cover=%t", p.title, p.status, p.meta, p.cover != nil)
+
 		gotTitle = gotTitle || p.title != "" && p.file == ""
 		gotProgress = gotProgress || p.status != ""
 		if p.file != "" {
@@ -77,7 +77,7 @@ func TestLocalDownload(t *testing.T) {
 		}
 	})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("local fixture download failed")
 	}
 	if !gotHeight || !gotCover || !gotTitle || !gotProgress || filepath.Dir(file) != d.folder {
 		t.Fatal("missing download metadata")

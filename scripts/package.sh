@@ -20,8 +20,14 @@ CGO_ENABLED=1 go build -trimpath -mod=readonly -ldflags "$flags -X main.packaged
 mkdir -p "$out"
 cp scripts/NOTICE.txt "$bundle/"
 cd "$bundle"
+files=("ytdlp-gui$ext" NOTICE.txt SHA2-256SUMS SHA2-256SUMS.sig
+       "tools/yt-dlp$ext" "tools/deno$ext" "tools/ffmpeg$ext" "tools/ffprobe$ext"
+       licenses/{Deno,FFmpeg,LAME,LAME-notice,yt-dlp,yt-dlp-GPLv3}.txt)
+for file in "${files[@]}"; do
+  [[ -f "$file" && ! -L "$file" ]] || exit 1
+done
 if [[ -n "$ext" ]]; then
-  zip -q -r "$out/ytdlp-gui-$target.zip" .
+  zip -q "$out/ytdlp-gui-$target.zip" "${files[@]}"
 else
-  tar -czf "$out/ytdlp-gui-$target.tar.gz" .
+  COPYFILE_DISABLE=1 tar -czf "$out/ytdlp-gui-$target.tar.gz" "${files[@]}"
 fi
