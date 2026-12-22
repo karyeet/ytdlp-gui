@@ -54,9 +54,23 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  windows-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+      - name: Test Windows processes and the headless UI
+        env:
+          CGO_ENABLED: '0'
+        run: go test -tags ci -mod=readonly -cover ./...
+
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [build, windows-tests]
     runs-on: ubuntu-latest
     permissions:
       contents: write

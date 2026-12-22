@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +21,7 @@ func TestLinks(t *testing.T) {
 }
 
 func TestArguments(t *testing.T) {
-	d := download{"https://example.org/?a=1&b=2", "/my folder", "Video", "1080p", "Auto"}
+	d := download{"https://example.org/?a=1&b=2", filepath.Join(t.TempDir(), "my folder"), "Video", "1080p", "Auto"}
 	args, err := d.arguments("")
 	if err != nil || !slices.Contains(args, "b[height<=1080]") ||
 		!slices.Contains(args, d.folder) || !slices.Equal(args[len(args)-2:], []string{"--", d.link}) {
