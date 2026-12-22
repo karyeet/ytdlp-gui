@@ -77,22 +77,6 @@ func outputPath(folder, path string) bool {
 	return localPath(path) && filepath.Dir(path) == folder && filepath.IsLocal(filepath.Base(path)) && !strings.Contains(filepath.Base(path), ":")
 }
 
-// Prefer tools explicitly placed beside the GUI over tools on PATH.
-func findTool(name string) string {
-	name += executableSuffix
-	if self, err := os.Executable(); err == nil {
-		path := filepath.Join(filepath.Dir(self), name)
-		if _, err := exec.LookPath(path); err == nil {
-			return path
-		}
-	}
-	path, err := exec.LookPath(name)
-	if err != nil || !filepath.IsAbs(path) {
-		return ""
-	}
-	return path
-}
-
 func (d download) arguments(ffmpeg string) ([]string, error) {
 	formats := videoFormats
 	if d.media == "Audio" {
@@ -215,11 +199,11 @@ func (d diagnostics) message() string {
 }
 
 func (d download) run(ctx context.Context, report func(progress)) error {
-	executable := findTool("yt-dlp")
-	if executable == "" {
-		return errors.New("yt-dlp is missing. Place it beside the app or add it to PATH.")
+	tools, err := prepareTools(ctx, d.folder)
+	if err != nil {
+		return err
 	}
-	args, err := d.arguments(findTool("ffmpeg"))
+	args, err := d.arguments(tools.ffmpeg)
 	if err != nil {
 		return err
 	}
@@ -231,7 +215,10 @@ func (d download) run(ctx context.Context, report func(progress)) error {
 		defer os.RemoveAll(dir)
 		args = append([]string{"--write-thumbnail", "--print", "before_dl:cover:%(thumbnails.-1.filepath)j", "--output", "thumbnail:" + filepath.Join(dir, "cover.%(ext)s")}, args...)
 	}
-	cmd := exec.CommandContext(ctx, executable, args...)
+	args = append([]string{"--no-remote-components", "--no-js-runtimes", "--js-runtimes", "deno:" + tools.deno}, args...)
+	cmd := exec.CommandContext(ctx, tools.ytdlp, args...)
+	cmd.Dir = filepath.Dir(tools.deno)
+	cmd.Env = append(os.Environ(), "PATH="+cmd.Dir, "DENO_NO_UPDATE_CHECK=1", "DENO_NO_PROMPT=1")
 	return d.runCommand(ctx, cmd, dir, report)
 }
 
@@ -243,7 +230,6 @@ func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, dir string, rep
 	}
 	var diag diagnostics
 	cmd.Stderr = &diag
-	cmd.Dir = filepath.Dir(cmd.Path)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

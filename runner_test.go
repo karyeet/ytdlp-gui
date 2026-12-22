@@ -73,6 +73,9 @@ func fakeDownloader(mode string) int {
 		fmt.Println("progress:12%")
 	case "isolation":
 		args := os.Args
+		if os.Getenv("DENO_NO_UPDATE_CHECK") != "1" || !strings.Contains(strings.Join(args, " "), "--no-js-runtimes --js-runtimes deno:") || os.Getenv("PATH") != filepath.Dir(args[0]) {
+			return 5
+		}
 		if len(args) < 3 || args[len(args)-2] != "--" || args[len(args)-1] != os.Getenv("EXPECTED") {
 			return 7
 		}
@@ -91,7 +94,7 @@ func fakeDownloader(mode string) int {
 	return 0
 }
 
-func stubTool(t *testing.T, mode string) {
+func stubTool(t *testing.T, mode string) string {
 	t.Helper()
 	dir := t.TempDir()
 	name := "yt-dlp"
@@ -114,6 +117,12 @@ func stubTool(t *testing.T, mode string) {
 	}
 	t.Setenv("PATH", dir)
 	t.Setenv("YTDLP_GUI_FIXTURE", mode)
+	old := prepareTools
+	prepareTools = func(context.Context, string) (toolset, error) {
+		return toolset{ytdlp: path, deno: filepath.Join(dir, "deno"+executableSuffix)}, nil
+	}
+	t.Cleanup(func() { prepareTools = old })
+	return path
 }
 
 func TestRunner(t *testing.T) {
@@ -323,17 +332,6 @@ func TestOversizedOutput(t *testing.T) {
 	d := download{"https://example.org", t.TempDir(), "Video", "Best", "Auto"}
 	if err := d.run(t.Context(), func(progress) {}); err == nil {
 		t.Fatal("expected stream error")
-	}
-}
-
-func TestSiblingTool(t *testing.T) {
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", t.TempDir())
-	if got := findTool(strings.TrimSuffix(filepath.Base(exe), ".exe")); got != exe {
-		t.Fatalf("sibling resolved to %q, want %q", got, exe)
 	}
 }
 

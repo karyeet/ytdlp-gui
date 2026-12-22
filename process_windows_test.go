@@ -45,8 +45,8 @@ func TestWindowsArgumentRoundTrip(t *testing.T) {
 func TestWindowsCancellationFallback(t *testing.T) {
 	for _, mode := range []string{"lookup failure", "missing tool"} {
 		t.Run(mode, func(t *testing.T) {
-			stubTool(t, "sleep")
-			cmd := exec.CommandContext(t.Context(), findTool("yt-dlp"))
+			path := stubTool(t, "sleep")
+			cmd := exec.CommandContext(t.Context(), path)
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}

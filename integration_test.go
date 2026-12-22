@@ -15,8 +15,29 @@ import (
 	"time"
 )
 
-// Serve a small synthetic payload locally. No third-party site or FFmpeg is needed.
+func TestStarterSignature(t *testing.T) {
+	root := os.Getenv("BUNDLE")
+	sums, err := os.ReadFile(filepath.Join(root, "SHA2-256SUMS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := os.ReadFile(filepath.Join(root, "SHA2-256SUMS.sig"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, stamp := (signedList{sums, signature}).verify(releaseKey(), assetName())
+	if stamp != starterTime || !matches(filepath.Join(root, "tools", "yt-dlp"+executableSuffix), hash) {
+		t.Fatal("starter mismatch", stamp, hash)
+	}
+}
+
+// Exercise the package with no network beyond the loopback media fixture.
 func TestLocalDownload(t *testing.T) {
+	previous, old, oldUpdates := bundleDir, packagedHashes, updates
+	t.Cleanup(func() { bundleDir, packagedHashes, updates = previous, old, oldUpdates })
+	bundleDir = filepath.Join(os.Getenv("BUNDLE"), "tools")
+	packagedHashes = os.Getenv("BUNDLE_HASHES")
+	updates.checked = true
 	payload := bytes.Repeat([]byte("test video payload"), 4096)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
