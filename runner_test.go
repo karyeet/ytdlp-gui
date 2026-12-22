@@ -1,27 +1,119 @@
-//go:build linux || darwin
-
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"fyne.io/fyne/v2"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"fyne.io/fyne/v2"
 )
 
-func stubTool(t *testing.T, script string) {
+// Run the test executable as a stand-in for yt-dlp so every OS exercises
+// actual argument passing, pipes, cancellation and exit statuses.
+func TestMain(m *testing.M) {
+	if mode := os.Getenv("YTDLP_GUI_FIXTURE"); mode != "" && strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "yt-dlp" {
+		os.Exit(fakeDownloader(mode))
+	}
+	os.Exit(m.Run())
+}
+
+func fakeDownloader(mode string) int {
+	emit := func(key, path string) { value, _ := json.Marshal(path); fmt.Printf("%s:%s\n", key, value) }
+	switch mode {
+	case "save":
+		emit("title", "My song")
+		fmt.Println("progress:42%")
+		path := filepath.Join(os.Getenv("SAVE"), "song.webm")
+		if os.WriteFile(path, []byte("bytes"), 0600) != nil {
+			return 2
+		}
+		emit("file", path)
+	case "private":
+		fmt.Fprintln(os.Stderr, "ERROR: private recording")
+		return 1
+	case "exit":
+		return 3
+	case "sleep":
+		emit("title", "started")
+		time.Sleep(30 * time.Second)
+	case "track":
+		emit("title", "Track")
+		fmt.Println("progress:40%")
+	case "cover":
+		fixture := os.Getenv("FIXTURE")
+		for _, arg := range os.Args {
+			if !strings.HasPrefix(arg, "thumbnail:") {
+				continue
+			}
+			path := filepath.Join(filepath.Dir(strings.TrimPrefix(arg, "thumbnail:")), "cover.png")
+			file := filepath.Join(fixture, "fixture.png")
+			data, err := os.ReadFile(file)
+			if err != nil || os.WriteFile(path, data, 0600) != nil || os.WriteFile(filepath.Join(fixture, "path"), []byte(path), 0600) != nil {
+				return 2
+			}
+			fmt.Println(`meta:{"height":720}`)
+			fmt.Println("progress:45%")
+			emit("file", file)
+			return 0
+		}
+		return 2
+	case "staged":
+		fmt.Println("cover:NA")
+		emit("cover", os.Getenv("STAGED_ART"))
+		fmt.Println("progress:12%")
+	case "isolation":
+		args := os.Args
+		if len(args) < 3 || args[len(args)-2] != "--" || args[len(args)-1] != os.Getenv("EXPECTED") {
+			return 7
+		}
+		emit("title", "Song")
+		fmt.Fprintln(os.Stderr, `title:"incorrect"`)
+		emit("file", os.TempDir())
+		emit("file", "../other")
+		for _, path := range []string{"missing", "folder", "indirect"} {
+			emit("file", filepath.Join(os.Getenv("SAVE"), path))
+		}
+	case "oversize":
+		fmt.Print(strings.Repeat("x", 1200000))
+	default:
+		return 9
+	}
+	return 0
+}
+
+func stubTool(t *testing.T, mode string) {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("PATH", dir)
-	if err := os.WriteFile(filepath.Join(dir, "yt-dlp"), []byte("#!/bin/sh\n"+script+"\n"), 0755); err != nil {
+	name := "yt-dlp"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	self, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
+	path := filepath.Join(dir, name)
+	if err := os.Link(self, path); err != nil {
+		data, err := os.ReadFile(self)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("YTDLP_GUI_FIXTURE", mode)
 }
 
 func TestRunner(t *testing.T) {
@@ -31,10 +123,7 @@ func TestRunner(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("SAVE", d.folder)
-	stubTool(t, `echo 'title:"My song"'
-echo 'progress:42%'
-echo 'bytes' > "$SAVE/song.webm"
-printf 'file:"%s/song.webm"\n' "$SAVE"`)
+	stubTool(t, "save")
 	j := item{}
 	if err := d.run(t.Context(), j.update); err != nil {
 		t.Fatal(err)
@@ -54,11 +143,11 @@ printf 'file:"%s/song.webm"\n' "$SAVE"`)
 		t.Fatal("no ffmpeg")
 	}
 	d.format = "Original"
-	stubTool(t, "echo 'ERROR: private recording' >&2; exit 1")
+	stubTool(t, "private")
 	if err := d.run(t.Context(), j.update); err == nil || err.Error() != "private recording" {
 		t.Fatalf("lost message: %v", err)
 	}
-	stubTool(t, "exit 3")
+	stubTool(t, "exit")
 	if err := d.run(t.Context(), j.update); err == nil || !strings.Contains(err.Error(), "exit status 3") {
 		t.Fatal(err)
 	}
@@ -77,8 +166,8 @@ printf 'file:"%s/song.webm"\n' "$SAVE"`)
 }
 
 func TestCancelSubprocess(t *testing.T) {
-	stubTool(t, "echo 'title:\"started\"'; /bin/sleep 15")
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	stubTool(t, "sleep")
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
 	d := download{"https://example.org/test", t.TempDir(), "Video", "Best", "Auto"}
 	err := d.run(ctx, func(p progress) {
@@ -108,7 +197,7 @@ type queuedApp struct {
 func (a queuedApp) Driver() fyne.Driver { return a.driver }
 
 func TestWorkerAdvancesQueue(t *testing.T) {
-	stubTool(t, "echo 'title:\"Track\"'; echo 'progress:40%'; echo 'file:\"/tmp/track.mp4\"'")
+	stubTool(t, "track")
 	w := desktop(t)
 	callbacks := make(chan func(), 16)
 	fyne.SetCurrentApp(queuedApp{w.app, queuedDriver{w.app.Driver(), callbacks}})
@@ -119,7 +208,7 @@ func TestWorkerAdvancesQueue(t *testing.T) {
 	if w.jobs[1].state != waiting {
 		t.Fatal("started jobs concurrently")
 	}
-	timeout := time.After(5 * time.Second)
+	timeout := time.After(15 * time.Second)
 	for w.jobs.busy() {
 		select {
 		case fn := <-callbacks:
@@ -146,17 +235,7 @@ func TestArtworkLifecycle(t *testing.T) {
 	}
 	f.Close()
 	t.Setenv("FIXTURE", dir)
-	stubTool(t, `for arg in "$@"; do
- case "$arg" in
-   thumbnail:*) cover=${arg#thumbnail:}; cover=${cover%/*}/cover.png;;
- esac
-done
-test -n "$cover" || exit 2
-/bin/cp "$FIXTURE/fixture.png" "$cover"
-echo "$cover" > "$FIXTURE/path"
-echo 'meta:{"height":720}'
-echo 'progress:45%'
-printf 'file:"%s/fixture.png"\n' "$FIXTURE"`)
+	stubTool(t, "cover")
 	d := download{"https://example.org/video", dir, "Video", "Best", "Auto"}
 	var j item
 	if err := d.run(t.Context(), func(p progress) {
@@ -196,9 +275,7 @@ func TestStagedArtwork(t *testing.T) {
 		}
 		f.Close()
 		t.Setenv("STAGED_ART", path)
-		stubTool(t, `echo 'cover:NA'
-printf 'cover:"%s"\n' "$STAGED_ART"
-echo 'progress:12%'`)
+		stubTool(t, "staged")
 		d := download{"https://example.org/test", folder, "Video", "Best", "Auto"}
 		var j item
 		if err := d.run(t.Context(), j.update); err != nil {
@@ -215,19 +292,11 @@ func TestProcessIsolation(t *testing.T) {
 	link := "https://example.org/?q=tea&sort=desc;price=$1"
 	t.Setenv("EXPECTED", link)
 	t.Setenv("SAVE", folder)
-	stubTool(t, `for arg do previous=$last;last=$arg;done
-test "$previous" = "--" && test "$last" = "$EXPECTED" || exit 7
-echo 'title:"Song"'
-echo 'title:"incorrect"' >&2
-echo 'file:"/etc/hosts"'
-echo 'file:"../other"'
-printf 'file:"%s/missing"\n' "$SAVE"
-printf 'file:"%s/folder"\n' "$SAVE"
-printf 'file:"%s/indirect"\n' "$SAVE"`)
+	stubTool(t, "isolation")
 	if err := os.Mkdir(filepath.Join(folder, "folder"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(folder, "folder"), filepath.Join(folder, "indirect")); err != nil {
+	if err := os.Symlink(filepath.Join(folder, "folder"), filepath.Join(folder, "indirect")); err != nil && runtime.GOOS != "windows" {
 		t.Fatal(err)
 	}
 	var j item
@@ -250,9 +319,64 @@ func TestBoundedDiagnostics(t *testing.T) {
 }
 
 func TestOversizedOutput(t *testing.T) {
-	stubTool(t, `/usr/bin/head -c 1200000 /dev/zero`)
+	stubTool(t, "oversize")
 	d := download{"https://example.org", t.TempDir(), "Video", "Best", "Auto"}
 	if err := d.run(t.Context(), func(progress) {}); err == nil {
 		t.Fatal("expected stream error")
+	}
+}
+
+func TestSiblingTool(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if got := findTool(strings.TrimSuffix(filepath.Base(exe), ".exe")); got != exe {
+		t.Fatalf("sibling resolved to %q, want %q", got, exe)
+	}
+}
+
+func TestConflictingOutput(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), "unused")
+	cmd.Stdout = os.Stdout
+	d := download{folder: t.TempDir()}
+	if err := d.runCommand(t.Context(), cmd, "", func(progress) { t.Error("unexpected output") }); err == nil || !strings.Contains(err.Error(), "Stdout") {
+		t.Fatalf("missing output setup error: %v", err)
+	}
+}
+
+func TestCloseWhileSearching(t *testing.T) {
+	stubTool(t, "sleep")
+	w := desktop(t)
+	callbacks := make(chan func(), 16)
+	fyne.SetCurrentApp(queuedApp{w.app, queuedDriver{w.app.Driver(), callbacks}})
+	defer fyne.SetCurrentApp(w.app)
+	w.folder = t.TempDir()
+	w.add("https://example.org/first")
+	w.add("https://example.org/second")
+	w.search.SetText("started")
+	next := func() {
+		select {
+		case callback := <-callbacks:
+			callback()
+		case <-time.After(12 * time.Second):
+			t.Fatal("missing worker callback")
+		}
+	}
+	next()
+	if len(w.visible) != 1 || w.visible[0].title != "started" {
+		t.Fatal("new title did not update search results")
+	}
+	w.closing = true
+	w.jobs[0].cancel()
+	next()
+	if w.jobs[0].state != canceled || w.jobs[1].state != waiting {
+		t.Fatal("close advanced the queue")
+	}
+	for _, win := range w.app.Driver().AllWindows() {
+		if win == w.win {
+			t.Fatal("window still open after worker shutdown")
+		}
 	}
 }

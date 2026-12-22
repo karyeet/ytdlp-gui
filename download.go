@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,9 +79,7 @@ func outputPath(folder, path string) bool {
 
 // Prefer tools explicitly placed beside the GUI over tools on PATH.
 func findTool(name string) string {
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
+	name += executableSuffix
 	if self, err := os.Executable(); err == nil {
 		path := filepath.Join(filepath.Dir(self), name)
 		if _, err := exec.LookPath(path); err == nil {
@@ -235,6 +232,10 @@ func (d download) run(ctx context.Context, report func(progress)) error {
 		args = append([]string{"--write-thumbnail", "--print", "before_dl:cover:%(thumbnails.-1.filepath)j", "--output", "thumbnail:" + filepath.Join(dir, "cover.%(ext)s")}, args...)
 	}
 	cmd := exec.CommandContext(ctx, executable, args...)
+	return d.runCommand(ctx, cmd, dir, report)
+}
+
+func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, dir string, report func(progress)) error {
 	configureProcess(cmd)
 	output, err := cmd.StdoutPipe()
 	if err != nil {
@@ -242,7 +243,7 @@ func (d download) run(ctx context.Context, report func(progress)) error {
 	}
 	var diag diagnostics
 	cmd.Stderr = &diag
-	cmd.Dir = filepath.Dir(executable)
+	cmd.Dir = filepath.Dir(cmd.Path)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,7 +12,7 @@ import (
 
 func TestWindowsSystemTool(t *testing.T) {
 	t.Setenv("SystemRoot", t.TempDir())
-	path, err := taskkillPath()
+	path, err := taskkillPath(windows.GetSystemDirectory)
 	if err != nil || !filepath.IsAbs(path) || filepath.Base(path) != "taskkill.exe" || strings.HasPrefix(path, os.Getenv("SystemRoot")) {
 		t.Fatalf("unexpected system tool: %q %v", path, err)
 	}
@@ -37,5 +39,31 @@ func TestWindowsArgumentRoundTrip(t *testing.T) {
 	cmd.Env = append(os.Environ(), "YTDLP_GUI_TEST_CHILD=1")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("argument check failed: %v %s", err, out)
+	}
+}
+
+func TestWindowsCancellationFallback(t *testing.T) {
+	for _, mode := range []string{"lookup failure", "missing tool"} {
+		t.Run(mode, func(t *testing.T) {
+			stubTool(t, "sleep")
+			cmd := exec.CommandContext(t.Context(), findTool("yt-dlp"))
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer cmd.Process.Kill()
+			missing := t.TempDir()
+			err := cancelProcess(cmd.Process, func() (string, error) {
+				if mode == "lookup failure" {
+					return "", errors.New("no system directory")
+				}
+				return missing, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Wait(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.Success() {
+				t.Fatal("helper was not stopped")
+			}
+		})
 	}
 }
