@@ -1,0 +1,379 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"image/color"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/app"
+	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/storage"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+)
+
+type greenTheme struct{ fyne.Theme }
+
+func (t greenTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) color.Color {
+	if name == theme.ColorNamePrimary || name == theme.ColorNameSuccess {
+		if variant == theme.VariantDark {
+			return color.NRGBA{100, 217, 153, 255}
+		}
+		return color.NRGBA{37, 128, 5, 255}
+	}
+	if variant != theme.VariantDark {
+		switch name {
+		case theme.ColorNameBackground:
+			return color.NRGBA{246, 246, 247, 255}
+		case theme.ColorNameInputBackground, theme.ColorNameButton:
+			return color.White
+		case theme.ColorNameForeground:
+			return color.NRGBA{45, 48, 53, 255}
+		case theme.ColorNamePlaceHolder, theme.ColorNameDisabled:
+			return color.NRGBA{103, 106, 112, 255}
+		case theme.ColorNameSeparator, theme.ColorNameInputBorder:
+			return color.NRGBA{224, 226, 229, 255}
+		}
+	}
+	return t.Theme.Color(name, variant)
+}
+
+func (t greenTheme) Size(name fyne.ThemeSizeName) float32 {
+	switch name {
+	case theme.SizeNameInnerPadding:
+		return 6
+	case theme.SizeNameInlineIcon:
+		return 17
+	case theme.SizeNameText:
+		return 13
+	case theme.SizeNameCaptionText:
+		return 12
+	case theme.SizeNameInputRadius, theme.SizeNameButtonRadius:
+		return 2
+	}
+	return t.Theme.Size(name)
+}
+
+type window struct {
+	app                    fyne.App
+	win                    fyne.Window
+	media, quality, format *widget.Select
+	folder                 string
+	entry                  *widget.Entry
+	count, empty           *widget.Label
+	list                   *widget.List
+	placeholder            *fyne.Container
+	showAll                func()
+	filter                 string
+	jobs, visible          queue
+	closing                bool
+	banner                 *fyne.Container
+	search                 *widget.Entry
+	reverse                bool
+	recordLink             func(string)
+}
+
+func main() {
+	a := app.NewWithID("com.github.karyeet.ytdlp-gui")
+	a.Settings().SetTheme(greenTheme{theme.DefaultTheme()})
+	a.SetIcon(appIcon)
+	w := &window{app: a, win: a.NewWindow("yt-dlp GUI")}
+	w.win.SetContent(w.content())
+	w.win.Resize(fyne.NewSize(900, 540))
+	w.win.SetCloseIntercept(w.close)
+	w.win.Canvas().Focus(w.entry)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		if tag := checkUpdate(ctx, http.DefaultClient, version); tag != "" {
+			fyne.Do(func() { w.showUpdate(tag) })
+		}
+	}()
+	w.win.ShowAndRun()
+}
+
+func surface(content fyne.CanvasObject) fyne.CanvasObject {
+	return container.NewStack(canvas.NewRectangle(theme.Color(theme.ColorNameInputBackground)), content)
+}
+
+func (w *window) content() fyne.CanvasObject {
+	w.banner = container.NewVBox()
+	w.banner.Hide()
+	top := container.NewVBox(w.banner, surface(w.toolbar()), widget.NewSeparator(), w.filters())
+	return container.NewBorder(top, surface(w.footer()), nil, nil, container.NewPadded(w.library()))
+}
+
+func (w *window) showUpdate(tag string) {
+	target, _ := url.Parse(releaseURL(tag))
+	link := widget.NewHyperlink("Update available · "+tag+"  —  View on GitHub", target)
+	dismiss := quietButton("", theme.CancelIcon(), w.banner.Hide)
+	w.banner.Add(container.NewBorder(nil, nil, nil, dismiss, link))
+	w.banner.Show()
+}
+
+func quietButton(text string, icon fyne.Resource, tapped func()) *widget.Button {
+	b := widget.NewButtonWithIcon(text, icon, tapped)
+	b.Importance = widget.LowImportance
+	return b
+}
+
+func (w *window) close() {
+	if !w.jobs.busy() {
+		w.win.Close()
+		return
+	}
+	if w.closing {
+		return
+	}
+	dialog.ShowConfirm("Stop downloads?", "Closing will cancel active and queued downloads.", func(ok bool) {
+		if !ok {
+			return
+		}
+		w.closing = true
+		for _, j := range w.jobs {
+			if j.state == active {
+				j.cancel()
+				return
+			}
+		}
+		w.win.Close()
+	}, w.win)
+}
+
+func (w *window) toolbar() fyne.CanvasObject {
+	paste := widget.NewButtonWithIcon("Paste Link", theme.ContentPasteIcon(), func() {
+		w.add(w.win.Clipboard().Content())
+	})
+	paste.Importance = widget.HighImportance
+	w.quality = widget.NewSelect(qualities, nil)
+	w.quality.SetSelectedIndex(0)
+	w.format = widget.NewSelect(videoFormats, nil)
+	w.media = widget.NewSelect(mediaTypes, func(media string) {
+		if media == "Audio" {
+			w.quality.Disable()
+			w.format.Options = audioFormats
+		} else {
+			w.quality.Enable()
+			w.format.Options = videoFormats
+		}
+		w.format.SetSelectedIndex(0)
+		w.format.Refresh()
+	})
+	w.media.PlaceHolder = "Video"
+	w.quality.PlaceHolder = "2160p"
+	w.format.PlaceHolder = "Original"
+	w.media.SetSelectedIndex(0)
+	home, _ := os.UserHomeDir()
+	w.folder = w.app.Preferences().StringWithFallback("folder", filepath.Join(home, "Downloads"))
+	folder := quietButton("", theme.MenuDropDownIcon(), nil)
+	folder.IconPlacement = widget.ButtonIconTrailingText
+	updateFolder := func() {
+		name := filepath.Base(w.folder)
+		if chars := []rune(name); len(chars) > 13 {
+			name = string(chars[:12]) + "…"
+		}
+		folder.SetText(name)
+	}
+	updateFolder()
+	folder.OnTapped = func() {
+		picker := dialog.NewFolderOpen(func(dir fyne.ListableURI, err error) {
+			if err != nil {
+				dialog.ShowError(err, w.win)
+				return
+			}
+			if dir == nil {
+				return
+			}
+			w.folder = filepath.FromSlash(dir.Path())
+			w.app.Preferences().SetString("folder", w.folder)
+			updateFolder()
+		}, w.win)
+		if location, err := storage.ListerForURI(storage.NewFileURI(w.folder)); err == nil {
+			picker.SetLocation(location)
+		}
+		picker.Show()
+	}
+	open := quietButton("", theme.FolderOpenIcon(), func() { w.openFolder(w.folder) })
+	controls := container.NewHBox(paste, layout.NewSpacer(), caption("Download"), w.media, caption("Quality"), w.quality, caption("Format"), w.format, caption("Save to"), folder, layout.NewSpacer(), open)
+	return container.NewPadded(container.NewPadded(controls))
+}
+
+func caption(text string) *widget.Label {
+	label := widget.NewLabel(text)
+	label.Importance = widget.LowImportance
+	return label
+}
+
+func (w *window) footer() fyne.CanvasObject {
+	w.entry = widget.NewEntry()
+	w.entry.SetPlaceHolder("Paste a video or audio URL")
+	w.entry.OnSubmitted = w.add
+	w.entry.ActionItem = quietButton("", theme.CancelIcon(), func() { w.entry.SetText(""); w.win.Canvas().Focus(w.entry) })
+	w.entry.SetIcon(theme.SearchIcon())
+	goButton := widget.NewButton("Go", func() { w.add(w.entry.Text) })
+	home := quietButton("", theme.HomeIcon(), func() { w.showAll(); w.search.SetText(""); w.list.ScrollToTop() })
+	back := quietButton("", theme.NavigateBackIcon(), nil)
+	next := quietButton("", theme.NavigateNextIcon(), nil)
+	var history []string
+	var draft string
+	index := 0
+	navigate := func(i int) {
+		index = i
+		if i == len(history) {
+			w.entry.SetText(draft)
+			next.Disable()
+		} else {
+			w.entry.SetText(history[i])
+			next.Enable()
+		}
+		if i == 0 {
+			back.Disable()
+		} else {
+			back.Enable()
+		}
+	}
+	navigate(0)
+	back.OnTapped = func() {
+		if index == len(history) {
+			draft = w.entry.Text
+		}
+		navigate(index - 1)
+	}
+	next.OnTapped = func() { navigate(index + 1) }
+	w.recordLink = func(link string) {
+		history = append(history, link)
+		index = len(history)
+		back.Enable()
+		next.Disable()
+	}
+	return container.NewPadded(container.NewPadded(container.NewBorder(nil, nil, container.NewHBox(home, back, next), container.NewGridWrap(fyne.NewSize(68, 34), goButton), w.entry)))
+}
+
+func (w *window) openFolder(path string) {
+	if err := os.MkdirAll(path, 0755); err != nil {
+		dialog.ShowError(err, w.win)
+		return
+	}
+	target, err := url.Parse(storage.NewFileURI(path).String())
+	if err == nil {
+		err = w.app.OpenURL(target)
+	}
+	if err != nil {
+		dialog.ShowError(err, w.win)
+	}
+}
+
+func (w *window) filters() fyne.CanvasObject {
+	w.count = caption("")
+	w.filter = "All"
+	tabs := container.NewHBox()
+	markers := map[string]*canvas.Rectangle{}
+	for _, name := range []string{"All", "Video", "Audio", "In progress", "Finished", "Failed"} {
+		line := canvas.NewRectangle(color.Transparent)
+		line.SetMinSize(fyne.NewSize(1, 2))
+		markers[name] = line
+		if name == "All" {
+			line.FillColor = theme.PrimaryColor()
+		}
+		b := quietButton(name, nil, func() {
+			markers[w.filter].FillColor = color.Transparent
+			markers[w.filter].Refresh()
+			line.FillColor = theme.PrimaryColor()
+			line.Refresh()
+			w.filter = name
+			w.refresh()
+		})
+		if name == "All" {
+			w.showAll = b.OnTapped
+		}
+		tabs.Add(container.NewVBox(b, line))
+	}
+	w.search = widget.NewEntry()
+	w.search.SetPlaceHolder("Search downloads")
+	w.search.OnChanged = func(string) { w.refresh() }
+	w.search.Hide()
+	search := quietButton("", theme.SearchIcon(), func() {
+		if w.search.Visible() {
+			w.search.SetText("")
+			w.search.Hide()
+		} else {
+			w.search.Show()
+			w.win.Canvas().Focus(w.search)
+		}
+	})
+	order := quietButton("", theme.MoveDownIcon(), nil)
+	order.OnTapped = func() {
+		w.reverse = !w.reverse
+		if w.reverse {
+			order.SetIcon(theme.MoveUpIcon())
+		} else {
+			order.SetIcon(theme.MoveDownIcon())
+		}
+		w.refresh()
+	}
+	clear := quietButton("Clear finished", nil, func() {
+		w.jobs = slices.DeleteFunc(w.jobs, func(j *item) bool { return j.state == completed || j.state == canceled })
+		w.refresh()
+	})
+	return container.NewPadded(container.NewVBox(container.NewHBox(tabs, layout.NewSpacer(), w.count, search, order, clear), w.search))
+}
+
+func (j *item) matches(filter string) bool {
+	switch filter {
+	case "All":
+		return true
+	case "In progress":
+		return j.state == active || j.state == waiting
+	case "Finished":
+		return j.state == completed
+	case "Failed":
+		return j.state == failed
+	default:
+		return filter == j.media
+	}
+}
+
+func (w *window) refresh() {
+	w.visible = w.visible[:0]
+	query := strings.ToLower(strings.TrimSpace(w.search.Text))
+	for _, j := range w.jobs {
+		if j.matches(w.filter) && (query == "" || strings.Contains(strings.ToLower(j.title+" "+j.meta.Uploader), query)) {
+			w.visible = append(w.visible, j)
+		}
+	}
+	if w.reverse {
+		slices.Reverse(w.visible)
+	}
+	n := len(w.visible)
+	label := fmt.Sprintf("%d items", n)
+	if n == 1 {
+		label = "1 item"
+	}
+	w.count.SetText(label)
+	if n == 0 {
+		title := "No downloads yet"
+		if w.filter != "All" {
+			title = "No " + strings.ToLower(w.filter) + " downloads"
+		}
+		if query != "" {
+			title = "No matches"
+		}
+		w.empty.SetText(title)
+		w.placeholder.Show()
+		w.list.Hide()
+	} else {
+		w.placeholder.Hide()
+		w.list.Show()
+		w.list.Refresh()
+	}
+}

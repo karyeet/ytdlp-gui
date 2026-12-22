@@ -1,0 +1,192 @@
+package main
+
+import (
+	"context"
+	"strings"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+)
+
+var playIndicator = fyne.NewStaticResource("play.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><path d="M5 2 L18 10 L5 18 Z" stroke="#444" stroke-width="0.8" fill="#fff"/></svg>`))
+
+type row struct {
+	widget.BaseWidget
+	icon          *widget.Icon
+	cover         *canvas.Image
+	title, detail *widget.Label
+	action        *widget.Button
+}
+
+func newRow() fyne.CanvasObject {
+	r := &row{
+		icon:   widget.NewIcon(theme.MediaVideoIcon()),
+		title:  widget.NewLabel(""),
+		cover:  canvas.NewImageFromImage(nil),
+		detail: widget.NewLabel(""),
+		action: widget.NewButton("Cancel", nil),
+	}
+	r.cover.FillMode = canvas.ImageFillStretch
+	r.cover.Hide()
+	r.title.Truncation = fyne.TextTruncateEllipsis
+	r.detail.Truncation = fyne.TextTruncateEllipsis
+	r.detail.SizeName = theme.SizeNameCaptionText
+	r.action.Importance = widget.LowImportance
+	r.ExtendBaseWidget(r)
+	return r
+}
+
+func (r *row) CreateRenderer() fyne.WidgetRenderer {
+	tile := canvas.NewRectangle(theme.Color(theme.ColorNameBackground))
+	tile.CornerRadius = 2
+	art := container.NewGridWrap(fyne.NewSize(72, 40.5), container.NewStack(tile, r.cover, container.NewCenter(r.icon)))
+	content := container.NewPadded(container.NewBorder(nil, nil, container.NewCenter(art),
+		container.NewCenter(r.action), container.New(layout.NewCustomPaddedVBoxLayout(-8), r.title, r.detail)))
+	return widget.NewSimpleRenderer(content)
+}
+
+func (w *window) library() fyne.CanvasObject {
+	w.empty = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
+	hint := widget.NewLabel("Paste a link above or enter a URL below.")
+	image := canvas.NewImageFromResource(appIcon)
+	image.FillMode = canvas.ImageFillContain
+	image.SetMinSize(fyne.NewSize(48, 48))
+	placeholder := container.NewCenter(container.NewVBox(image, w.empty, hint))
+	w.list = widget.NewList(func() int { return len(w.visible) }, newRow, func(id widget.ListItemID, obj fyne.CanvasObject) {
+		j := w.visible[id]
+		r := obj.(*row)
+		icon := theme.MediaVideoIcon()
+		if j.media == "Audio" {
+			icon = theme.MediaMusicIcon()
+		}
+		r.icon.SetResource(icon)
+		r.cover.Image = j.cover
+		if j.cover != nil {
+			if j.media == "Video" {
+				r.icon.SetResource(playIndicator)
+				r.icon.Show()
+			} else {
+				r.icon.Hide()
+			}
+			r.cover.Show()
+			r.cover.Refresh()
+		} else {
+			r.cover.Hide()
+			r.icon.Show()
+		}
+		r.title.SetText(j.title)
+		r.detail.Importance = widget.LowImportance
+		if j.state == failed {
+			r.detail.Importance = widget.DangerImportance
+		}
+
+		r.detail.SetText(j.description())
+		r.detail.Refresh()
+		r.action.SetIcon(nil)
+		switch j.state {
+		case waiting, active:
+			r.action.SetText("Cancel")
+			r.action.OnTapped = func() {
+				if j.state == active {
+					j.cancel()
+					j.status = "Canceling…"
+				} else if j.state == waiting {
+					j.state, j.status = canceled, "Canceled"
+				}
+				w.refresh()
+			}
+		case failed, canceled:
+			r.action.SetText("Retry")
+			r.action.OnTapped = func() {
+				*j = item{download: j.download, title: j.title, state: waiting, status: "Queued"}
+				w.startNext()
+			}
+		case completed:
+			r.action.SetText("")
+			r.action.SetIcon(theme.FolderOpenIcon())
+			r.action.OnTapped = func() { w.openFolder(j.folder) }
+		}
+	})
+	w.list.OnSelected = func(id widget.ListItemID) {
+		j := w.visible[id]
+		w.list.UnselectAll()
+		path := j.file
+		if path == "" {
+			path = j.folder
+		}
+		detail := widget.NewLabel(j.title + "\n\n" + j.status + "\n\n" + path + "\n" + j.link)
+		detail.Wrapping = fyne.TextWrapBreak
+		detail.Selectable = true
+		scroll := container.NewVScroll(detail)
+		scroll.SetMinSize(fyne.NewSize(480, 200))
+		dialog.ShowCustom("Download details", "Close", scroll, w.win)
+	}
+	w.placeholder = placeholder
+	w.refresh()
+	return container.NewStack(surface(w.list), placeholder)
+}
+
+func (w *window) add(raw string) {
+	link := strings.TrimSpace(raw)
+	if !validLink(link) {
+		dialog.ShowInformation("Invalid link", "Enter a single HTTP or HTTPS link.", w.win)
+		return
+	}
+	if w.closing {
+		return
+	}
+	d := download{link, w.folder, w.media.Selected, w.quality.Selected, w.format.Selected}
+	w.jobs = append(w.jobs, &item{download: d, state: waiting, title: link, status: "Queued"})
+	if w.entry.Text == raw {
+		w.entry.SetText("")
+	}
+	w.recordLink(link)
+	w.search.SetText("")
+	if !w.jobs[len(w.jobs)-1].matches(w.filter) {
+		w.showAll()
+	}
+	w.startNext()
+	if w.reverse {
+		w.list.ScrollToTop()
+	} else {
+		w.list.ScrollToBottom()
+	}
+}
+
+// The UI owns all queue state. Only the subprocess and stream reader run off-thread.
+func (w *window) startNext() {
+	j := w.jobs.next()
+	if j == nil || w.closing {
+		w.refresh()
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	j.cancel = cancel
+	j.state, j.status = active, "Starting…"
+	w.refresh()
+	go func() {
+		err := j.download.run(ctx, func(p progress) {
+			fyne.Do(func() {
+				j.update(p)
+				if w.search.Text != "" {
+					w.refresh()
+				} else {
+					w.list.Refresh()
+				}
+			})
+		})
+		fyne.Do(func() {
+			j.finish(err)
+			if w.closing {
+				w.win.Close()
+				return
+			}
+			w.startNext()
+		})
+	}()
+}
