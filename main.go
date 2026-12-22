@@ -84,8 +84,10 @@ type window struct {
 	recordLink             func(string)
 }
 
+var newApplication = app.NewWithID
+
 func main() {
-	run(app.NewWithID("com.github.karyeet.ytdlp-gui"))
+	run(newApplication("com.github.karyeet.ytdlp-gui"))
 }
 
 func run(a fyne.App) {
@@ -98,12 +100,14 @@ func run(a fyne.App) {
 	w.win.Canvas().Focus(w.entry)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go func() {
-		if tag := checkUpdate(ctx, http.DefaultClient, version); tag != "" {
-			fyne.Do(func() { w.showUpdate(tag) })
-		}
-	}()
+	go w.notifyUpdate(ctx, http.DefaultClient, version)
 	w.win.ShowAndRun()
+}
+
+func (w *window) notifyUpdate(ctx context.Context, client *http.Client, current string) {
+	if tag := checkUpdate(ctx, client, current); tag != "" {
+		fyne.Do(func() { w.showUpdate(tag) })
+	}
 }
 
 func surface(content fyne.CanvasObject) fyne.CanvasObject {

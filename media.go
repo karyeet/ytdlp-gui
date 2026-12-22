@@ -5,6 +5,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,19 +73,26 @@ func decodeCover(path string) image.Image {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 16<<20 {
 		return nil
 	}
+	return readCover(path, info)
+}
+
+// Decode only the file inspected earlier. A file can be replaced or removed
+// while the downloader is moving its output.
+func readCover(path string, expected os.FileInfo) image.Image {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	config, _, err := image.DecodeConfig(f)
+	current, err := f.Stat()
+	if err != nil || !os.SameFile(expected, current) {
+		return nil
+	}
+	config, _, err := image.DecodeConfig(io.NewSectionReader(f, 0, expected.Size()))
 	if err != nil || config.Width < 1 || config.Height < 1 || config.Width > 8192 || config.Height > 8192 || config.Width*config.Height > 16000000 {
 		return nil
 	}
-	if _, err = f.Seek(0, 0); err != nil {
-		return nil
-	}
-	src, _, err := image.Decode(f)
+	src, _, err := image.Decode(io.NewSectionReader(f, 0, expected.Size()))
 	if err != nil {
 		return nil
 	}
