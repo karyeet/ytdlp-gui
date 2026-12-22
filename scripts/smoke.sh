@@ -8,7 +8,9 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 "$tools/deno$ext" eval 'if (6 * 7 !== 42) Deno.exit(1)'
 "$tools/yt-dlp$ext" --ignore-config --no-plugin-dirs --version
-python3 - <<'PY'
+python=python3
+if [[ "$ext" == .exe ]]; then python=python; fi
+"$python" - <<'PY'
 import wave
 with wave.open('sample.wav','wb') as wav:
     wav.setparams((1, 2, 44100, 0, 'NONE', 'NONE'))

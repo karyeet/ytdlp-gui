@@ -119,17 +119,16 @@ jobs:
         with:
           name: ytdlp-gui-Linux
           path: dist
+      - name: Extract Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Expand-Archive -LiteralPath dist/ytdlp-gui-windows-amd64.zip -DestinationPath bundle
+      - name: Extract Linux package
+        if: runner.os == 'Linux'
+        run: mkdir bundle && tar xzf dist/ytdlp-gui-linux-amd64.tar.gz -C bundle
       - name: Verify and exercise the packaged tools
         shell: bash
-        run: |
-          set -euo pipefail
-          mkdir bundle
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            unzip -q dist/ytdlp-gui-windows-amd64.zip -d bundle
-          else
-            tar xzf dist/ytdlp-gui-linux-amd64.tar.gz -C bundle
-          fi
-          bash scripts/verify.sh "$PWD/bundle"
+        run: bash scripts/verify.sh "$PWD/bundle"
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
