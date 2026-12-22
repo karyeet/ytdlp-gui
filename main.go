@@ -31,7 +31,15 @@ func (t greenTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) c
 		}
 		return color.NRGBA{37, 128, 5, 255}
 	}
-	if variant != theme.VariantDark {
+	if variant == theme.VariantDark {
+		switch name {
+		case theme.ColorNameDisabled:
+			// Fyne also uses this color for low-importance labels and progress.
+			return color.NRGBA{177, 182, 190, 255}
+		case theme.ColorNameForegroundOnPrimary:
+			return color.NRGBA{15, 45, 30, 255}
+		}
+	} else {
 		switch name {
 		case theme.ColorNameBackground:
 			return color.NRGBA{246, 246, 247, 255}
