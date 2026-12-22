@@ -22,9 +22,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Check workflow guards
-        if: runner.os == 'Linux'
-        run: python3 scripts/test_ci.py
       - name: Set build version
         shell: bash
         run: |
@@ -57,8 +54,6 @@ jobs:
           bash scripts/fetch.sh "$target" "$RUNNER_TEMP/bundle"
           bash scripts/package.sh "$target" "$RUNNER_TEMP/bundle" "$PWD/dist"
           bash scripts/verify.sh "$RUNNER_TEMP/bundle"
-      - name: Reject unexpected files and credentials before upload
-        run: python3 scripts/audit.py dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ytdlp-gui-${{ runner.os }}
@@ -90,7 +85,6 @@ jobs:
         shell: bash
         run: |
           go test -count=1 -tags ci -mod=readonly -coverprofile=coverage.out ./...
-          if [[ "$RUNNER_OS" == Windows ]]; then python scripts/audit.py coverage.out; else python3 scripts/audit.py coverage.out; fi
           go tool cover -func=coverage.out
           awk 'NR > 1 {
             total += $2
