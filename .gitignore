@@ -2,3 +2,5 @@
 /.tools/
 /dist/
 /*.exe
+/AGENTS.md
+/preview.png
