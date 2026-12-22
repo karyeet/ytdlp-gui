@@ -5,7 +5,7 @@ This package includes separate FFmpeg and ffprobe programs built with LAME for M
 FFmpeg (LGPL 2.1 or later) https://ffmpeg.org/
 LAME (LGPL) https://lame.sourceforge.io/
 Deno (MIT) https://github.com/denoland/deno
-yt-dlp https://github.com/yt-dlp/yt-dlp#license
+yt-dlp PyInstaller executable (GPLv3 or later). The Unlicense in yt-dlp.txt covers the project's own code. See yt-dlp-GPLv3.txt for the bundled executable and https://github.com/yt-dlp/yt-dlp#license
 
 See licenses/ for license texts. The matching source archives for FFmpeg, LAME and yt-dlp and the FFmpeg build instructions are in ytdlp-gui-tool-sources.tar.gz alongside this download. To rebuild the standalone media tools, extract that archive and run the following from its directory with the desired target and an absolute output directory.
 

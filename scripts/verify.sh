@@ -11,7 +11,13 @@ export BUNDLE_HASHES
 BUNDLE_HASHES=$(cd "$root/tools" && for name in yt-dlp deno ffmpeg ffprobe; do
   if command -v sha256sum >/dev/null; then sha256sum "$name$ext"; else shasum -a 256 "$name$ext"; fi
 done | cut -d' ' -f1 | paste -sd, -)
-export CGO_ENABLED=0
-go test -count=1 -tags ci,integration -run '^TestStarterSignature$' -v ./...
+# Confirm the shipped GUI has these exact tool hashes baked in.
+LC_ALL=C grep -aFq "$BUNDLE_HASHES" "$root/ytdlp-gui$ext"
+tags=integration
+if [[ $(uname -s) != Darwin ]]; then
+  export CGO_ENABLED=0
+  tags=ci,integration
+fi
+go test -count=1 -tags "$tags" -run '^TestStarterSignature$' -v ./...
 bash scripts/smoke.sh "$root/tools" "$ext"
-go test -count=1 -tags ci,integration -run '^TestLocalDownload$' -v ./...
+go test -count=1 -tags "$tags" -run '^TestLocalDownload$' -v ./...
