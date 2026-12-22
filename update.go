@@ -62,7 +62,9 @@ func checkUpdate(ctx context.Context, client *http.Client, current string) strin
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "ytdlp-gui/"+current)
-	resp, err := client.Do(req)
+	// The update request should never leave the configured GitHub endpoint.
+	direct := &http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := direct.Do(req)
 	if err != nil {
 		return ""
 	}
@@ -75,7 +77,9 @@ func checkUpdate(ctx context.Context, client *http.Client, current string) strin
 		Draft      bool   `json:"draft"`
 		Prerelease bool   `json:"prerelease"`
 	}
-	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&release) != nil ||
+	const maxBody = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil || len(body) > maxBody || json.Unmarshal(body, &release) != nil ||
 		release.Draft || release.Prerelease || !newerRelease(current, release.Tag) {
 		return ""
 	}

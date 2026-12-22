@@ -30,14 +30,16 @@ func TestRunner(t *testing.T) {
 	if err := d.run(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatal(err)
 	}
-	stubTool(t, `echo 'title:My song'
+	t.Setenv("SAVE", d.folder)
+	stubTool(t, `echo 'title:"My song"'
 echo 'progress:42%'
-echo 'file:/music/song.webm'`)
+echo 'bytes' > "$SAVE/song.webm"
+printf 'file:"%s/song.webm"\n' "$SAVE"`)
 	j := item{}
 	if err := d.run(t.Context(), j.update); err != nil {
 		t.Fatal(err)
 	}
-	if j.status != "42%" || j.file != "/music/song.webm" || j.title != "My song" {
+	if j.status != "42%" || j.file != filepath.Join(d.folder, "song.webm") || j.title != "My song" {
 		t.Errorf("unexpected stream: %+v", j)
 	}
 	if _, err := os.Stat(d.folder); err != nil {
@@ -75,7 +77,7 @@ echo 'file:/music/song.webm'`)
 }
 
 func TestCancelSubprocess(t *testing.T) {
-	stubTool(t, "echo 'title:started'; /bin/sleep 15")
+	stubTool(t, "echo 'title:\"started\"'; /bin/sleep 15")
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
 	d := download{"https://example.org/test", t.TempDir(), "Video", "Best", "Auto"}
@@ -106,7 +108,7 @@ type queuedApp struct {
 func (a queuedApp) Driver() fyne.Driver { return a.driver }
 
 func TestWorkerAdvancesQueue(t *testing.T) {
-	stubTool(t, "echo 'title:Track'; echo 'progress:40%'; echo 'file:/tmp/track.mp4'")
+	stubTool(t, "echo 'title:\"Track\"'; echo 'progress:40%'; echo 'file:\"/tmp/track.mp4\"'")
 	w := desktop(t)
 	callbacks := make(chan func(), 16)
 	fyne.SetCurrentApp(queuedApp{w.app, queuedDriver{w.app.Driver(), callbacks}})
@@ -154,7 +156,7 @@ test -n "$cover" || exit 2
 echo "$cover" > "$FIXTURE/path"
 echo 'meta:{"height":720}'
 echo 'progress:45%'
-echo "file:$FIXTURE/fixture.png"`)
+printf 'file:"%s/fixture.png"\n' "$FIXTURE"`)
 	d := download{"https://example.org/video", dir, "Video", "Best", "Auto"}
 	var j item
 	if err := d.run(t.Context(), func(p progress) {
@@ -205,5 +207,52 @@ echo 'progress:12%'`)
 		if (j.cover == nil) != outside || j.status != "12%" {
 			t.Errorf("wrong staging result, outside=%t", outside)
 		}
+	}
+}
+
+func TestProcessIsolation(t *testing.T) {
+	folder := t.TempDir()
+	link := "https://example.org/?q=tea&sort=desc;price=$1"
+	t.Setenv("EXPECTED", link)
+	t.Setenv("SAVE", folder)
+	stubTool(t, `for arg do previous=$last;last=$arg;done
+test "$previous" = "--" && test "$last" = "$EXPECTED" || exit 7
+echo 'title:"Song"'
+echo 'title:"incorrect"' >&2
+echo 'file:"/etc/hosts"'
+echo 'file:"../other"'
+printf 'file:"%s/missing"\n' "$SAVE"
+printf 'file:"%s/folder"\n' "$SAVE"
+printf 'file:"%s/indirect"\n' "$SAVE"`)
+	if err := os.Mkdir(filepath.Join(folder, "folder"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(folder, "folder"), filepath.Join(folder, "indirect")); err != nil {
+		t.Fatal(err)
+	}
+	var j item
+	d := download{link, folder, "Video", "Best", "Auto"}
+	if err := d.run(t.Context(), j.update); err != nil {
+		t.Fatal(err)
+	}
+	if j.file != "" || j.title != "Song" {
+		t.Fatalf("unexpected subprocess output: %+v", j)
+	}
+}
+
+func TestBoundedDiagnostics(t *testing.T) {
+	var d diagnostics
+	d.Write([]byte(strings.Repeat("x", 10000)))
+	d.Write([]byte("ERROR: offline\n"))
+	if len(d.tail) > 8192 || d.message() != "offline" {
+		t.Fatal("expected a bounded error")
+	}
+}
+
+func TestOversizedOutput(t *testing.T) {
+	stubTool(t, `/usr/bin/head -c 1200000 /dev/zero`)
+	d := download{"https://example.org", t.TempDir(), "Video", "Best", "Auto"}
+	if err := d.run(t.Context(), func(progress) {}); err == nil {
+		t.Fatal("expected stream error")
 	}
 }

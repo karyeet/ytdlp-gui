@@ -13,7 +13,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 var mediaTypes = []string{"Video", "Audio"}
@@ -25,10 +29,53 @@ type download struct {
 	link, folder, media, quality, format string
 }
 
+func unsafeRune(r rune) bool {
+	// Exclude controls, line breaks and bidirectional formatting overrides.
+	return unicode.IsControl(r) || r == 0x2028 || r == 0x2029 || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069
+}
+
+func displayText(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if b.Len() >= 1024 {
+			b.WriteRune('…')
+			break
+		}
+		if unsafeRune(r) {
+			r = ' '
+		}
+		b.WriteRune(r)
+	}
+	return strings.TrimSpace(b.String())
+}
+
 func validLink(link string) bool {
-	u, err := url.ParseRequestURI(link)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") &&
-		u.Hostname() != "" && u.User == nil && !strings.ContainsAny(link, " \t\r\n")
+	if len(link) > 16<<10 || strings.ContainsAny(link, "\\\"<>") || strings.IndexFunc(link, unicode.IsSpace) >= 0 {
+		return false
+	}
+	u, err := url.Parse(link)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	if u.Port() != "" {
+		port, err := strconv.ParseUint(u.Port(), 10, 16)
+		if err != nil || port == 0 {
+			return false
+		}
+	}
+	// Check escaped controls too, but preserve the original URL as a single argument.
+	decoded, err := url.PathUnescape(link)
+	return err == nil && utf8.ValidString(decoded) && strings.IndexFunc(decoded, unsafeRune) < 0
+}
+
+func localPath(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == path &&
+		!strings.HasPrefix(filepath.ToSlash(path), "//") && !strings.HasPrefix(path, `\\`) &&
+		utf8.ValidString(path) && strings.IndexFunc(path, unsafeRune) < 0
+}
+
+func outputPath(folder, path string) bool {
+	return localPath(path) && filepath.Dir(path) == folder && filepath.IsLocal(filepath.Base(path)) && !strings.Contains(filepath.Base(path), ":")
 }
 
 // Prefer tools explicitly placed beside the GUI over tools on PATH.
@@ -43,19 +90,26 @@ func findTool(name string) string {
 		}
 	}
 	path, err := exec.LookPath(name)
-	if err != nil {
+	if err != nil || !filepath.IsAbs(path) {
 		return ""
 	}
 	return path
 }
 
 func (d download) arguments(ffmpeg string) ([]string, error) {
+	formats := videoFormats
+	if d.media == "Audio" {
+		formats = audioFormats
+	}
+	if !validLink(d.link) || !localPath(d.folder) || !slices.Contains(mediaTypes, d.media) || !slices.Contains(qualities, d.quality) || !slices.Contains(formats, d.format) {
+		return nil, errors.New("Invalid URL, output folder or download options.")
+	}
 	args := []string{
-		"--ignore-config", "--no-playlist", "--playlist-items", "1", "--no-simulate", "--no-overwrites",
+		"--ignore-config", "--no-plugin-dirs", "--windows-filenames", "--no-playlist", "--playlist-items", "1", "--no-simulate", "--no-overwrites",
 		"--encoding", "utf-8", "--newline", "--progress", "--progress-delta", "0.25", "--color", "never",
-		"--print", "before_dl:title:%(title)s",
+		"--print", "before_dl:title:%(title)j",
 		"--print", "before_dl:meta:%(.{duration_string,height,fps,uploader})j",
-		"--print", "after_move:file:%(filepath)s",
+		"--print", "after_move:file:%(filepath)j",
 		"--progress-template", "download:progress:%(progress._percent_str)s | %(progress._speed_str)s | ETA %(progress._eta_str)s",
 		"--paths", d.folder, "--output", "%(title).160B [%(id)s].%(ext)s",
 	}
@@ -110,27 +164,57 @@ func readProgress(r io.Reader, report func(progress)) (string, error) {
 			continue
 		}
 		switch prefix {
-		case "title":
-			report(progress{title: value})
-		case "cover":
-			var path string
-			if json.Unmarshal([]byte(value), &path) == nil && path != "" {
-				report(progress{coverPath: path})
+		case "title", "cover", "file":
+			var text string
+			if json.Unmarshal([]byte(value), &text) != nil || text == "" {
+				continue
+			}
+			switch prefix {
+			case "title":
+				report(progress{title: displayText(text)})
+			case "cover":
+				report(progress{coverPath: text})
+			case "file":
+				report(progress{file: text, title: displayText(filepath.Base(text))})
 			}
 		case "meta":
 			var m metadata
 			if json.Unmarshal([]byte(value), &m) == nil {
+				m.Uploader = displayText(m.Uploader)
+				m.Duration = displayText(m.Duration)
 				report(progress{meta: m})
 			}
 		case "progress":
-			report(progress{status: value})
-		case "file":
-			report(progress{file: value, title: filepath.Base(value)})
+			report(progress{status: displayText(value)})
 		case "ERROR":
-			failure = value
+			failure = displayText(value)
 		}
 	}
 	return failure, scanner.Err()
+}
+
+// Keep stderr diagnostics separate from the structured stdout protocol.
+type diagnostics struct{ tail []byte }
+
+func (d *diagnostics) Write(p []byte) (int, error) {
+	const limit = 8192
+	n := len(p)
+	if n >= limit {
+		d.tail = d.tail[:0]
+		p = p[n-limit:]
+	}
+	d.tail = append(d.tail, p...)
+	if len(d.tail) > limit {
+		d.tail = d.tail[len(d.tail)-limit:]
+	}
+	return n, nil
+}
+func (d diagnostics) message() string {
+	_, msg, ok := strings.Cut(string(d.tail), "ERROR:")
+	if !ok {
+		return ""
+	}
+	return displayText(msg)
 }
 
 func (d download) run(ctx context.Context, report func(progress)) error {
@@ -156,19 +240,26 @@ func (d download) run(ctx context.Context, report func(progress)) error {
 	if err != nil {
 		return err
 	}
-	cmd.Stderr = cmd.Stdout
+	var diag diagnostics
+	cmd.Stderr = &diag
+	cmd.Dir = filepath.Dir(executable)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	haveCover := false
 	failure, readErr := readProgress(output, func(p progress) {
 		if p.file != "" {
-			if info, err := os.Stat(p.file); err == nil {
-				p.bytes = info.Size()
+			if !outputPath(d.folder, p.file) {
+				return
 			}
+			info, err := os.Lstat(p.file)
+			if err != nil || !info.Mode().IsRegular() {
+				return
+			}
+			p.bytes = info.Size()
 		}
 		// yt-dlp stages the thumbnail next to the video before moving it.
-		if dir != "" && p.coverPath != "" && filepath.Dir(p.coverPath) == filepath.Clean(d.folder) {
+		if dir != "" && p.coverPath != "" && outputPath(d.folder, p.coverPath) {
 			p.cover = decodeCover(p.coverPath)
 			haveCover = p.cover != nil
 		}
@@ -182,6 +273,9 @@ func (d download) run(ctx context.Context, report func(progress)) error {
 		_ = output.Close()
 	}
 	err = cmd.Wait()
+	if msg := diag.message(); msg != "" {
+		failure = msg
+	}
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()

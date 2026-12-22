@@ -114,7 +114,7 @@ func TestFooterAndQueueSettings(t *testing.T) {
 
 func TestCompletedTitle(t *testing.T) {
 	j := item{title: "Original title", cancel: func() {}}
-	_, err := readProgress(strings.NewReader("file:/downloads/Original title [42].mp4\n"), j.update)
+	_, err := readProgress(strings.NewReader("file:\"/downloads/Original title [42].mp4\"\n"), j.update)
 	if err != nil {
 		t.Fatal(err)
 	}

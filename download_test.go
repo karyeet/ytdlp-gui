@@ -43,7 +43,7 @@ func TestArguments(t *testing.T) {
 
 func TestProgress(t *testing.T) {
 	var events []progress
-	failure, err := readProgress(strings.NewReader("log\ntitle:Song: 演奏\r\nprogress: 12%\nfile:/Music/test.mp3\nERROR: not available\n"),
+	failure, err := readProgress(strings.NewReader("log\ntitle:\"Song: 演奏\"\r\nprogress: 12%\nfile:\"/Music/test.mp3\"\nERROR: not available\n"),
 		func(p progress) { events = append(events, p) })
 	if err != nil || failure != "not available" || !slices.Equal(events, []progress{
 		{title: "Song: 演奏"}, {status: "12%"}, {title: "test.mp3", file: "/Music/test.mp3"},

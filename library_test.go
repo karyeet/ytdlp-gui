@@ -89,7 +89,7 @@ func TestRowActions(t *testing.T) {
 
 func TestRowMetadata(t *testing.T) {
 	j := item{download: download{media: "Video", quality: "Best", format: "Auto"}, title: "Rivers", state: completed, status: "Saved"}
-	_, err := readProgress(strings.NewReader("meta:broken\n"+`meta:{"duration_string":"4:31","height":1080,"fps":29.97,"uploader":"Travel diaries"}`+"\nfile:/tmp/river.mp4\n"), j.update)
+	_, err := readProgress(strings.NewReader("meta:broken\n"+`meta:{"duration_string":"4:31","height":1080,"fps":29.97,"uploader":"Travel diaries"}`+"\nfile:\"/tmp/river.mp4\"\n"), j.update)
 	if err != nil {
 		t.Fatal(err)
 	}
