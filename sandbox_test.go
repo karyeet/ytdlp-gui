@@ -120,3 +120,11 @@ func TestScratchAndPublishFailures(t *testing.T) {
 		t.Fatal("ran without scratch")
 	}
 }
+
+func TestCannotExecuteDownloadedProgram(t *testing.T) {
+	stubTool(t, "execfile")
+	d := download{"https://example.org", t.TempDir(), "Video", "Best", "Auto"}
+	if err := d.run(t.Context(), func(progress) {}); err != nil {
+		t.Fatal(err)
+	}
+}

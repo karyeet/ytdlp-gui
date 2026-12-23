@@ -135,7 +135,12 @@ func grantContainer(dir string, sid *windows.SID, rights string) error {
 	if err != nil {
 		return err
 	}
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")(A;OICI;FA;;;SY)(A;OICI;" + rights + ";;;" + sid.String() + ")")
+	deny := ""
+	if rights == "0x1301bf" {
+		// Inherit a FILE_EXECUTE denial on newly created files only.
+		deny = "(D;OIIO;0x20;;;" + sid.String() + ")"
+	}
+	sd, err := windows.SecurityDescriptorFromString("D:P" + deny + "(A;OICI;FA;;;" + user.User.Sid.String() + ")(A;OICI;FA;;;SY)(A;OICI;" + rights + ";;;" + sid.String() + ")")
 	if err != nil {
 		return err
 	}

@@ -5,7 +5,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"image/png"
 	"io"
@@ -14,6 +16,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"testing"
 	"time"
 )
@@ -64,6 +68,9 @@ func TestLocalDownload(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	d := download{server.URL + "/watch", t.TempDir(), "Video", "Best", "Auto"}
+	if runtime.GOOS == "windows" {
+		embeddedFixture(t, payload, "video/mp4", "mp4")
+	}
 	var gotTitle, gotProgress, gotCover, gotHeight bool
 	var file string
 	err := d.run(ctx, func(p progress) {
@@ -114,15 +121,12 @@ func TestSandboxAudio(t *testing.T) {
 	data.WriteString("data")
 	put(uint32(88200))
 	data.Write(make([]byte, 88200))
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "audio/wav")
-		http.ServeContent(w, r, "source.wav", time.Time{}, bytes.NewReader(data.Bytes()))
-	}))
-	defer server.Close()
+
 	previous, old, oldUpdates := bundleDir, packagedHashes, updates
 	t.Cleanup(func() { bundleDir, packagedHashes, updates = previous, old, oldUpdates })
 	bundleDir, packagedHashes, updates.checked = tools, os.Getenv("BUNDLE_HASHES"), true
-	d := download{server.URL + "/source.wav", t.TempDir(), "Audio", "Best", "MP3"}
+	d := download{"https://example.invalid/source.wav", t.TempDir(), "Audio", "Best", "MP3"}
+	embeddedFixture(t, data.Bytes(), "audio/wav", "wav")
 	var j item
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -180,5 +184,39 @@ func TestSandboxStartup(t *testing.T) {
 				t.Fatalf("sandbox startup: %v: %s", err, displayText(string(diag.tail)))
 			}
 		})
+	}
+}
+
+// Windows AppContainer deliberately blocks loopback. Feed the real downloader
+// an in-memory media URL via a private info file, without a firewall exemption
+// or enabling file:// in the app. Unix also exercises this path in CI.
+func embeddedFixture(t *testing.T, data []byte, kind, ext string) {
+	t.Helper()
+	var cover bytes.Buffer
+	if err := png.Encode(&cover, sampleCover(1)); err != nil {
+		t.Fatal(err)
+	}
+	fixture := map[string]any{
+		"extractor": "generic", "extractor_key": "Generic", "id": "fixture", "title": "Local test", "height": 360, "ext": ext,
+		"url":       "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(data),
+		"thumbnail": "data:image/png;base64," + base64.StdEncoding.EncodeToString(cover.Bytes()),
+	}
+	if kind == "audio/wav" {
+		fixture["vcodec"] = "none"
+		fixture["acodec"] = "pcm_s16le"
+	}
+	raw, err := json.Marshal(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := downloaderCommand
+	t.Cleanup(func() { downloaderCommand = old })
+	downloaderCommand = func(ctx context.Context, path string, args ...string) *exec.Cmd {
+		work := args[slices.Index(args, "--paths")+1]
+		input := filepath.Join(work, "fixture.info.json")
+		if err := os.WriteFile(input, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return exec.CommandContext(ctx, path, append(args[:len(args)-2], "--load-info-json", input)...)
 	}
 }

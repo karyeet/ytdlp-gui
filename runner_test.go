@@ -44,6 +44,19 @@ func fakeDownloader(mode string) int {
 		return 0
 	}
 	switch mode {
+	case "execfile":
+		self, err := os.ReadFile(os.Args[0])
+		if err != nil {
+			return 7
+		}
+		path := filepath.Join(work, "download"+executableSuffix)
+		if err := os.WriteFile(path, self, 0700); err != nil {
+			return 6
+		}
+		if err := exec.Command(path, "-test.run=^$").Start(); err == nil {
+			return 5
+		}
+		return save()
 	case "boundary", "badext", "missing", "partial", "duplicate", "nosave", "overwrite":
 		fail := func(msg string) int { fmt.Fprintln(os.Stderr, "ERROR:", msg); return 2 }
 		if mode == "boundary" {

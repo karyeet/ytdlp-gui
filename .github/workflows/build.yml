@@ -56,7 +56,7 @@ jobs:
             file="$name$ext"; if [[ "$file" == yt-dlp.exe ]]; then file=yt-dlp.zip; fi
             if command -v sha256sum >/dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi
           done | cut -d' ' -f1 | paste -sd, -)
-          go test -tags "$tags" -count=1 -run '^(TestLocalDownload|TestSandboxAudio|TestSandboxStartup)$' -v ./...
+          go test -tags "$tags" -count=1 -run '^(TestLocalDownload|TestSandboxAudio|TestSandboxStartup|TestCannotExecuteDownloadedProgram)$' -v ./...
 
   build:
     if: github.event_name != 'schedule' && github.ref != 'refs/heads/sandbox'

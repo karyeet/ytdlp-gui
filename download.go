@@ -202,6 +202,7 @@ func (d diagnostics) message() string {
 // The downloader and every child get a small, explicit environment. In
 // particular, never forward credentials, proxy URLs or runtime search paths.
 var toolEnvironment = cleanEnvironment
+var downloaderCommand = exec.CommandContext
 
 func cleanEnvironment(bin, work string) []string {
 	env := []string{"PATH=" + bin, "HOME=" + work, "TEMP=" + work, "TMP=" + work, "TMPDIR=" + work,
@@ -246,7 +247,7 @@ func (d download) runIn(ctx context.Context, tools toolset, base string, report 
 	}
 	args = append([]string{"--write-thumbnail", "--print", "before_dl:cover:%(thumbnails.-1.filepath)j", "--output", "thumbnail:" + filepath.Join(work, "cover.%(ext)s"),
 		"--no-cache-dir", "--no-remote-components", "--no-js-runtimes", "--js-runtimes", "deno:" + tools.deno}, args...)
-	cmd := exec.CommandContext(ctx, tools.ytdlp, args...)
+	cmd := downloaderCommand(ctx, tools.ytdlp, args...)
 	cmd.Dir = work
 	cmd.Env = toolEnvironment(filepath.Dir(tools.deno), work)
 	return d.runCommand(ctx, cmd, work, report)
