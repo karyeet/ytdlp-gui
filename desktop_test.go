@@ -182,3 +182,83 @@ func TestStateTabs(t *testing.T) {
 		}
 	}
 }
+
+func TestSubtitleSelection(t *testing.T) {
+	w := desktop(t)
+	w.jobs = queue{{state: active}}
+	if w.subtitles.Selected != "All" || w.subtitles.Disabled() {
+		t.Fatal("default subtitles should be All")
+	}
+	w.add("https://example.org/all")
+	w.subtitles.SetSelected("None")
+	w.add("https://example.org/none")
+	choose := func() *widget.Entry {
+		t.Helper()
+		w.subtitles.SetSelected("Languages")
+		entry, ok := w.win.Canvas().Focused().(*widget.Entry)
+		if !ok {
+			t.Fatal("focus should be on language selection")
+		}
+		return entry
+	}
+	tap := func(label string) { test.Tap(button(t, w.win.Canvas().Overlays().Top(), label)) }
+	choose()
+	tap("Cancel")
+	if w.subtitles.Selected != "None" {
+		t.Fatal("cancel changed None")
+	}
+	w.subtitles.SetSelected("All")
+	choose()
+	tap("Cancel")
+	if w.subtitles.Selected != "All" {
+		t.Fatal("cancel changed All")
+	}
+	e := choose()
+	e.SetText("en,.*")
+	tap("Apply")
+	if w.win.Canvas().Overlays().Top() == nil {
+		t.Fatal("invalid language selection accepted")
+	}
+	e.SetText("en, fr, pt-BR")
+	tap("Apply")
+	if w.win.Canvas().Overlays().Top() != nil {
+		t.Fatal("valid selection rejected")
+	}
+	if e := choose(); e.Text != "en, fr, pt-BR" {
+		t.Errorf("lost language selection %q", e.Text)
+	}
+	tap("Cancel")
+	w.media.SetSelected("Audio")
+	if !w.subtitles.Disabled() {
+		t.Fatal("subtitles enabled for audio")
+	}
+	w.media.SetSelected("Video")
+	if w.subtitles.Disabled() || w.subtitles.Selected != "Languages" {
+		t.Fatal("video settings lost")
+	}
+	w.format.SetSelected("MKV")
+	w.add("https://example.org/some")
+	w.subtitles.SetSelected("All")
+	if w.jobs[1].subtitles != "" || w.jobs[1].format != "MP4" || w.jobs[2].subtitles != "none" || w.jobs[3].subtitles != "en, fr, pt-BR" || w.jobs[3].format != "MKV" {
+		t.Fatal("each job must keep its own subtitle and container options")
+	}
+}
+
+func TestLanguageChoices(t *testing.T) {
+	desktop(t)
+	names, codes := subtitleFields("pt-BR, EN")
+	names.SetSelected("English")
+	names.SetSelected("Spanish")
+	names.SetSelected("Japanese")
+	if codes.Text != "pt-BR, EN, es, ja" || names.Selected != "" {
+		t.Fatalf("adding by name dropped or duplicated tags: %q", codes.Text)
+	}
+	names, codes = subtitleFields("none")
+	if codes.Text != "" || codes.Validate() == nil {
+		t.Fatal("need at least one language")
+	}
+	names.SetSelected("French")
+	if codes.Text != "fr" || codes.Validate() != nil {
+		t.Fatalf("first choice: %q", codes.Text)
+	}
+}

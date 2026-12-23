@@ -17,6 +17,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -66,7 +68,7 @@ func TestLocalDownload(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	d := download{server.URL + "/watch", t.TempDir(), "Video", "Best", "Auto"}
+	d := download{server.URL + "/watch", t.TempDir(), "Video", "Best", "MP4", ""}
 	if runtime.GOOS == "windows" {
 		embeddedFixture(t, payload, "video/mp4", "mp4")
 	}
@@ -97,9 +99,8 @@ func TestLocalDownload(t *testing.T) {
 	}
 }
 
-func TestSandboxAudio(t *testing.T) {
-	root := os.Getenv("BUNDLE")
-	tools := filepath.Join(root, "tools")
+func silentWAV(t *testing.T) []byte {
+	t.Helper()
 	// One second of silent mono PCM, no external media or network required.
 	var data bytes.Buffer
 	data.WriteString("RIFF")
@@ -120,12 +121,17 @@ func TestSandboxAudio(t *testing.T) {
 	data.WriteString("data")
 	put(uint32(88200))
 	data.Write(make([]byte, 88200))
+	return data.Bytes()
+}
+
+func TestSandboxAudio(t *testing.T) {
+	tools := filepath.Join(os.Getenv("BUNDLE"), "tools")
 
 	previous, old, oldUpdates := bundleDir, packagedHashes, updates
 	t.Cleanup(func() { bundleDir, packagedHashes, updates = previous, old, oldUpdates })
 	bundleDir, packagedHashes, updates.checked = tools, os.Getenv("BUNDLE_HASHES"), true
-	d := download{"https://example.invalid/source.wav", t.TempDir(), "Audio", "Best", "MP3"}
-	embeddedFixture(t, data.Bytes(), "audio/wav", "wav")
+	d := download{"https://example.invalid/source.wav", t.TempDir(), "Audio", "Best", "MP3", ""}
+	embeddedFixture(t, silentWAV(t), "audio/wav", "wav")
 	var j item
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -200,6 +206,12 @@ func embeddedFixture(t *testing.T, data []byte, kind, ext string) {
 		"url":       "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(data),
 		"thumbnail": "data:image/png;base64," + base64.StdEncoding.EncodeToString(cover.Bytes()),
 	}
+	if kind == "video/x-matroska" {
+		track := func(ext, text string) []map[string]string { return []map[string]string{{"ext": ext, "data": text}} }
+		vtt := track("vtt", "WEBVTT\n\n00:00:00.000 --> 00:00:00.750\nHello\n\n")
+		fixture["subtitles"] = map[string]any{"en": vtt, "es": track("srt", "1\n00:00:00,000 --> 00:00:00,750\nHola\n\n"), "live_chat": vtt}
+		fixture["automatic_captions"] = map[string]any{"de": vtt}
+	}
 	if kind == "audio/wav" {
 		fixture["vcodec"] = "none"
 		fixture["acodec"] = "pcm_s16le"
@@ -216,5 +228,55 @@ func embeddedFixture(t *testing.T, data []byte, kind, ext string) {
 			t.Fatal(err)
 		}
 		return old(ctx, work, path, append(args[:len(args)-2], "--load-info-json", input)...)
+	}
+}
+
+// Exercise remuxing and embedding in the sandbox. Probe the published file,
+// not just the command line or temporary subtitle files.
+func TestEmbeddedSubtitles(t *testing.T) {
+	previous, old, oldUpdates := bundleDir, packagedHashes, updates
+	t.Cleanup(func() { bundleDir, packagedHashes, updates = previous, old, oldUpdates })
+	bundleDir = filepath.Join(os.Getenv("BUNDLE"), "tools")
+	packagedHashes, updates.checked = os.Getenv("BUNDLE_HASHES"), true
+	input := filepath.Join(t.TempDir(), "sample.mkv")
+	cmd := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffmpeg"+executableSuffix), "-v", "error", "-i", "pipe:0", "-c:a", "aac", input)
+	cmd.Stdin = bytes.NewReader(silentWAV(t))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	data, err := os.ReadFile(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	embeddedFixture(t, data, "video/x-matroska", "mkv")
+	for _, tc := range []struct {
+		format, subs string
+		want         []string
+	}{
+		{"MP4", "", []string{"eng", "spa"}},
+		{"MKV", "", []string{"eng", "spa"}},
+		{"MP4", "es", []string{"spa"}},
+		{"MKV", "none", nil},
+	} {
+		t.Run(tc.format+"/"+tc.subs, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			d := download{"https://example.invalid/sample", t.TempDir(), "Video", "Best", tc.format, tc.subs}
+			var j item
+			if err := d.run(ctx, j.update); err != nil {
+				t.Fatal(err)
+			}
+			entries, err := os.ReadDir(d.folder)
+			if err != nil || len(entries) != 1 || filepath.Ext(j.file) != "."+strings.ToLower(tc.format) {
+				t.Fatal("unexpected output", entries, j.file, err)
+			}
+			probe := exec.CommandContext(ctx, filepath.Join(bundleDir, "ffprobe"+executableSuffix), "-v", "error", "-select_streams", "s", "-show_entries", "stream_tags=language", "-of", "csv=p=0", j.file)
+			out, err := probe.CombinedOutput()
+			got := strings.Fields(string(out))
+			slices.Sort(got)
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("subtitle languages %q, want %v: %v", out, tc.want, err)
+			}
+		})
 	}
 }

@@ -12,7 +12,7 @@ import (
 
 func TestDownloadWindow(t *testing.T) {
 	w := desktop(t)
-	if w.list.Visible() || !w.placeholder.Visible() || w.format.Selected != "Auto" {
+	if w.list.Visible() || !w.placeholder.Visible() || w.format.Selected != "MP4" {
 		t.Fatal("unexpected initial state")
 	}
 	w.media.SetSelected("Audio")
@@ -20,7 +20,7 @@ func TestDownloadWindow(t *testing.T) {
 		t.Fatal("incorrect audio settings")
 	}
 	w.media.SetSelected("Video")
-	if w.quality.Disabled() || w.format.Selected != "Auto" {
+	if w.quality.Disabled() || w.format.Selected != "MP4" {
 		t.Fatal("incorrect video settings")
 	}
 	w.jobs = queue{

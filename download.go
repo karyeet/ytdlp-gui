@@ -22,11 +22,12 @@ import (
 
 var mediaTypes = []string{"Video", "Audio"}
 var qualities = []string{"Best", "2160p", "1440p", "1080p", "720p", "480p", "360p"}
-var videoFormats = []string{"Auto", "MP4", "MKV"}
+var videoFormats = []string{"MP4", "MKV"}
 var audioFormats = []string{"Original", "MP3", "M4A"}
 
 type download struct {
 	link, folder, media, quality, format string
+	subtitles                            string // Empty selects all published languages, "none" disables subtitles.
 }
 
 func unsafeRune(r rune) bool {
@@ -108,20 +109,25 @@ func (d download) arguments(ffmpeg string) ([]string, error) {
 			args = append(args, "-f", "bestaudio/best", "-x", "--audio-format", strings.ToLower(d.format))
 		}
 	} else {
+		if ffmpeg == "" {
+			return nil, errors.New("Video downloads require the bundled FFmpeg.")
+		}
 		if d.quality != "Best" {
 			cap := "[height<=" + strings.TrimSuffix(d.quality, "p") + "]"
-			selector := "b" + cap
-			if ffmpeg != "" {
-				selector = "bv*" + cap + "+ba/" + selector
-			}
-			args = append(args, "-f", selector)
+			args = append(args, "-f", "bv*"+cap+"+ba/b"+cap)
 		}
-		if d.format != "Auto" {
-			if ffmpeg == "" {
-				return nil, errors.New("Choosing a video container requires FFmpeg. Choose Auto or install FFmpeg.")
+		format := strings.ToLower(d.format)
+		args = append(args, "--merge-output-format", format, "--remux-video", format)
+		if d.subtitles != "none" {
+			langs := "all,-live_chat"
+			if d.subtitles != "" {
+				var err error
+				langs, err = languageSelector(d.subtitles)
+				if err != nil {
+					return nil, err
+				}
 			}
-			format := strings.ToLower(d.format)
-			args = append(args, "--merge-output-format", format, "--remux-video", format)
+			args = append(args, "--embed-subs", "--sub-langs", langs, "--sub-format", "srt/vtt/ass/ttml/best", "--convert-subs", "srt")
 		}
 	}
 	return append(args, "--", d.link), nil
@@ -359,6 +365,8 @@ func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, dir string, rep
 		return fmt.Errorf("yt-dlp: %w", err)
 	case files != 1:
 		return errors.New("Expected one completed download.")
+	case d.media == "Video" && !strings.EqualFold(filepath.Ext(result), "."+d.format):
+		return fmt.Errorf("Expected %s video. The file was not saved.", d.format)
 	}
 	saved, err := publishMedia(dir, d.folder, result)
 	if err == nil {

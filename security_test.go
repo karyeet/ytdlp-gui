@@ -24,8 +24,8 @@ func TestUntrustedLinks(t *testing.T) {
 }
 
 func TestArgumentBoundary(t *testing.T) {
-	base := download{"https://example.org/watch?v=a&list=b;id=$4#t=3", filepath.Join(t.TempDir(), "Music & video"), "Video", "Best", "Auto"}
-	args, err := base.arguments("")
+	base := download{"https://example.org/watch?v=a&list=b;id=$4#t=3", filepath.Join(t.TempDir(), "Music & video"), "Video", "Best", "MP4", ""}
+	args, err := base.arguments("ffmpeg")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestArgumentBoundary(t *testing.T) {
 	} {
 		d := base
 		edit(&d)
-		if _, err := d.arguments(""); err == nil {
+		if _, err := d.arguments("ffmpeg"); err == nil {
 			t.Errorf("accepted invalid settings: %+v", d)
 		}
 	}

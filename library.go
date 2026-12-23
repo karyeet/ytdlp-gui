@@ -140,7 +140,7 @@ func (w *window) add(raw string) {
 	if w.closing {
 		return
 	}
-	d := download{link, w.folder, w.media.Selected, w.quality.Selected, w.format.Selected}
+	d := download{link: link, folder: w.folder, media: w.media.Selected, quality: w.quality.Selected, format: w.format.Selected, subtitles: w.subtitleLanguages}
 	w.jobs = append(w.jobs, &item{download: d, state: waiting, title: link, status: "Queued"})
 	if w.entry.Text == raw {
 		w.entry.SetText("")

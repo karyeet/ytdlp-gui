@@ -35,9 +35,12 @@ func fakeDownloader(mode string) int {
 	}
 	work, _ := os.Getwd()
 	save := func() int {
-		name := "song.webm"
+		name := "song.mp4"
+		if mode == "wrongformat" {
+			name = "song.webm"
+		}
 		if mode == "track" {
-			name = filepath.Base(os.Args[len(os.Args)-1]) + ".webm"
+			name = filepath.Base(os.Args[len(os.Args)-1]) + ".mp4"
 		}
 		path := filepath.Join(work, name)
 		if os.WriteFile(path, []byte("bytes"), 0600) != nil {
@@ -82,7 +85,7 @@ func fakeDownloader(mode string) int {
 			}
 			emit("title", work)
 		}
-		path := filepath.Join(work, "song.webm")
+		path := filepath.Join(work, "song.mp4")
 		if mode == "badext" {
 			path = filepath.Join(work, "run.exe")
 		}
@@ -105,7 +108,7 @@ func fakeDownloader(mode string) int {
 			return 5
 		}
 		return save()
-	case "save":
+	case "save", "wrongformat":
 		emit("title", "My song")
 		fmt.Println("progress:42%")
 		return save()
@@ -216,16 +219,21 @@ func stubTool(t *testing.T, mode string) string {
 		return append(env, "GOCOVERDIR="+work)
 	}
 	t.Cleanup(func() { toolEnvironment = oldEnv })
+	for _, name := range []string{"ffmpeg", "ffprobe", "deno"} {
+		if err := os.WriteFile(filepath.Join(dir, name+executableSuffix), []byte("stub"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	old := prepareTools
 	prepareTools = func(context.Context, string) (toolset, error) {
-		return toolset{ytdlp: path, deno: filepath.Join(dir, "deno"+executableSuffix)}, nil
+		return toolset{ytdlp: path, ffmpeg: filepath.Join(dir, "ffmpeg"+executableSuffix), deno: filepath.Join(dir, "deno"+executableSuffix)}, nil
 	}
 	t.Cleanup(func() { prepareTools = old })
 	return path
 }
 
 func TestRunner(t *testing.T) {
-	d := download{"https://example.org/test?a=b&z=1", filepath.Join(t.TempDir(), "Save here"), "Video", "Best", "Auto"}
+	d := download{"https://example.org/test?a=b&z=1", filepath.Join(t.TempDir(), "Save here"), "Video", "Best", "MP4", ""}
 	t.Setenv("PATH", t.TempDir())
 	if err := d.run(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatal(err)
@@ -236,18 +244,14 @@ func TestRunner(t *testing.T) {
 	if err := d.run(t.Context(), j.update); err != nil {
 		t.Fatal(err)
 	}
-	if j.status != "42%" || j.file != filepath.Join(d.folder, "song.webm") || j.title != "My song" {
+	if j.status != "42%" || j.file != filepath.Join(d.folder, "song.mp4") || j.title != "My song" {
 		t.Errorf("unexpected stream: %+v", j)
 	}
 	if _, err := os.Stat(d.folder); err != nil {
 		t.Fatal(err)
 	}
-	d.format = "MP4"
-	if err := d.run(t.Context(), nil); err == nil {
-		t.Fatal("no ffmpeg")
-	}
 	d.media, d.format = "Audio", "MP3"
-	if err := d.run(t.Context(), nil); err == nil {
+	if _, err := d.arguments(""); err == nil {
 		t.Fatal("no ffmpeg")
 	}
 	d.format = "Original"
@@ -277,7 +281,7 @@ func TestCancelSubprocess(t *testing.T) {
 	stubTool(t, "sleep")
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
-	d := download{"https://example.org/test", t.TempDir(), "Video", "Best", "Auto"}
+	d := download{"https://example.org/test", t.TempDir(), "Video", "Best", "MP4", ""}
 	err := d.run(ctx, func(p progress) {
 		if p.title == "started" {
 			cancel()
@@ -335,7 +339,7 @@ func TestWorkerAdvancesQueue(t *testing.T) {
 func TestArtworkLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	stubTool(t, "cover")
-	d := download{"https://example.org/video", dir, "Video", "Best", "Auto"}
+	d := download{"https://example.org/video", dir, "Video", "Best", "MP4", ""}
 	var j item
 	if err := d.run(t.Context(), func(p progress) {
 		j.update(p)
@@ -375,7 +379,7 @@ func TestStagedArtwork(t *testing.T) {
 			t.Setenv("STAGED_ART", "")
 		}
 		stubTool(t, "staged")
-		d := download{"https://example.org/test", folder, "Video", "Best", "Auto"}
+		d := download{"https://example.org/test", folder, "Video", "Best", "MP4", ""}
 		var j item
 		if err := d.run(t.Context(), j.update); err != nil {
 			t.Fatal(err)
@@ -399,7 +403,7 @@ func TestProcessIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var j item
-	d := download{link, folder, "Video", "Best", "Auto"}
+	d := download{link, folder, "Video", "Best", "MP4", ""}
 	if err := d.run(t.Context(), j.update); err == nil {
 		t.Fatal("invalid files accepted")
 	}
@@ -419,7 +423,7 @@ func TestBoundedDiagnostics(t *testing.T) {
 
 func TestOversizedOutput(t *testing.T) {
 	stubTool(t, "oversize")
-	d := download{"https://example.org", t.TempDir(), "Video", "Best", "Auto"}
+	d := download{"https://example.org", t.TempDir(), "Video", "Best", "MP4", ""}
 	if err := d.run(t.Context(), func(progress) {}); err == nil {
 		t.Fatal("expected stream error")
 	}
@@ -466,5 +470,20 @@ func TestCloseWhileSearching(t *testing.T) {
 		if win == w.win {
 			t.Fatal("window still open after worker shutdown")
 		}
+	}
+}
+
+func TestVideoOutputMismatch(t *testing.T) {
+	stubTool(t, "wrongformat")
+	d := download{"https://example.org/test", t.TempDir(), "Video", "Best", "MP4", "en,.*"}
+	if err := d.run(t.Context(), func(progress) {}); err == nil || !strings.Contains(err.Error(), "language codes") {
+		t.Fatal("invalid subtitle selector not rejected", err)
+	}
+	d.subtitles = ""
+	if err := d.run(t.Context(), func(progress) {}); err == nil || !strings.Contains(err.Error(), "MP4") {
+		t.Fatal("WebM reported as MP4", err)
+	}
+	if files, err := os.ReadDir(d.folder); err != nil || len(files) != 0 {
+		t.Fatal("published unexpected format", files, err)
 	}
 }

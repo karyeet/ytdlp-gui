@@ -73,23 +73,24 @@ func (t greenTheme) Size(name fyne.ThemeSizeName) float32 {
 }
 
 type window struct {
-	app                    fyne.App
-	win                    fyne.Window
-	media, quality, format *widget.Select
-	folder                 string
-	folderButton           *widget.Button
-	entry                  *widget.Entry
-	count, empty           *widget.Label
-	list                   *widget.List
-	placeholder            *fyne.Container
-	showAll                func()
-	filter                 string
-	jobs, visible          queue
-	closing                bool
-	banner                 *fyne.Container
-	search                 *widget.Entry
-	reverse                bool
-	recordLink             func(string)
+	app                               fyne.App
+	win                               fyne.Window
+	media, quality, format, subtitles *widget.Select
+	subtitleLanguages                 string
+	folder                            string
+	folderButton                      *widget.Button
+	entry                             *widget.Entry
+	count, empty                      *widget.Label
+	list                              *widget.List
+	placeholder                       *fyne.Container
+	showAll                           func()
+	filter                            string
+	jobs, visible                     queue
+	closing                           bool
+	banner                            *fyne.Container
+	search                            *widget.Entry
+	reverse                           bool
+	recordLink                        func(string)
 }
 
 var newApplication = app.NewWithID
@@ -175,12 +176,17 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.quality = widget.NewSelect(qualities, nil)
 	w.quality.SetSelectedIndex(0)
 	w.format = widget.NewSelect(videoFormats, nil)
+	w.subtitles = widget.NewSelect([]string{"All", "Languages", "None"}, w.selectSubtitles)
+	w.subtitles.PlaceHolder = "All"
+	w.subtitles.SetSelectedIndex(0)
 	w.media = widget.NewSelect(mediaTypes, func(media string) {
 		if media == "Audio" {
 			w.quality.Disable()
+			w.subtitles.Disable()
 			w.format.Options = audioFormats
 		} else {
 			w.quality.Enable()
+			w.subtitles.Enable()
 			w.format.Options = videoFormats
 		}
 		w.format.SetSelectedIndex(0)
@@ -201,7 +207,7 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.updateFolderLabel()
 	folder.OnTapped = w.chooseFolder
 	open := quietButton("", theme.FolderOpenIcon(), func() { w.openFolder(w.folder) })
-	controls := container.NewHBox(paste, layout.NewSpacer(), caption("Download"), w.media, caption("Quality"), w.quality, caption("Format"), w.format, caption("Save to"), folder, layout.NewSpacer(), open)
+	controls := container.NewHBox(paste, layout.NewSpacer(), w.media, caption("Quality"), w.quality, w.format, caption("Subtitles"), w.subtitles, caption("Save to"), folder, layout.NewSpacer(), open)
 	return container.NewPadded(container.NewPadded(controls))
 }
 

@@ -1,6 +1,6 @@
 Extract the entire archive to a dedicated application directory. Keep your media in a separate folder. Start ytdlp-gui. The first download of each session checks the official yt-dlp release for a newer signed checksum list. A verified update is stored in the user cache. Offline use falls back to a verified local copy. The GUI checks all four bundled tools before downloading.
 
-This package includes separate FFmpeg and ffprobe programs built with LAME for MP3 encoding, Deno and yt-dlp. FFmpeg supports local remuxing and audio conversion with a limited set of codecs. Network input through FFmpeg, live capture and video encoding are unavailable.
+This package includes separate FFmpeg and ffprobe programs built with LAME for MP3 encoding, Deno and yt-dlp. FFmpeg supports local remuxing, subtitle embedding and audio conversion with a limited set of codecs. Network input through FFmpeg, live capture and video encoding are unavailable.
 
 FFmpeg (LGPL 2.1 or later) https://ffmpeg.org/
 LAME (LGPL) https://lame.sourceforge.io/
