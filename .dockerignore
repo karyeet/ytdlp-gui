@@ -9,3 +9,5 @@ scripts/*
 !scripts/media.sh
 !scripts/package.sh
 !scripts/NOTICE.txt
+!scripts/build-deb.sh
+!scripts/test-deb.sh
