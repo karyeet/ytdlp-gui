@@ -10,7 +10,12 @@ import (
 // of the policy source. sandbox-exec is required on this distribution.
 const downloadProfile = `(version 1)
 (deny default)
-(allow process-fork signal (target self))
+(import "system.sb")
+(allow process-fork)
+(allow signal (target self))
+(allow file-map-executable (subpath "/System") (subpath "/usr/lib") (subpath (param "WORK"))
+ (literal (param "DOWNLOADER")) (literal (param "DENO"))
+ (literal (param "FFMPEG")) (literal (param "FFPROBE")))
 (allow process-exec
  (literal (param "DOWNLOADER")) (literal (param "DENO"))
  (literal (param "FFMPEG")) (literal (param "FFPROBE")))
