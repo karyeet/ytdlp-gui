@@ -294,12 +294,22 @@ func copyMedia(folder, path string, info os.FileInfo) (progress, error) {
 	if err != nil || !os.SameFile(info, current) {
 		return p, errors.New("Download changed.")
 	}
+	// Reserve the name atomically. Concurrent jobs can finish with the same title.
 	name := filepath.Base(path)
-	dest := filepath.Join(folder, name)
-	out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	var out *os.File
+	for n := 1; ; n++ {
+		out, err = os.OpenFile(filepath.Join(folder, name), os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+		if !errors.Is(err, os.ErrExist) {
+			break
+		}
+		name = stem + "-" + strconv.Itoa(n) + ext
+	}
 	if err != nil {
 		return p, err
 	}
+	dest := out.Name()
 	n, copyErr := io.CopyN(out, in, info.Size())
 	written, _ := out.Stat()
 	closeErr := out.Close()

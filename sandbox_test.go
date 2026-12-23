@@ -35,28 +35,18 @@ func TestDownloadBoundary(t *testing.T) {
 }
 
 func TestInvalidOrFailedDownloadsNeverPublish(t *testing.T) {
-	for _, mode := range []string{"badext", "missing", "partial", "duplicate", "nosave", "overwrite"} {
+	for _, mode := range []string{"badext", "missing", "partial", "duplicate", "nosave"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			stubTool(t, mode)
 			t.Setenv("SAVE", dir)
 			d := download{"https://example.org/video", dir, "Video", "Best", "MP4", ""}
 			path := filepath.Join(dir, "song.mp4")
-			if mode == "overwrite" {
-				if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
 			var j item
 			if err := d.run(t.Context(), j.update); err == nil || errors.Is(err, context.Canceled) || j.file != "" {
 				t.Fatal("untrusted output marked saved", err, j.file)
 			}
-			data, err := os.ReadFile(path)
-			if mode == "overwrite" {
-				if err != nil || string(data) != "original" {
-					t.Fatal("overwrote destination")
-				}
-			} else if !os.IsNotExist(err) {
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
 				t.Fatal("saved partial file")
 			}
 		})
@@ -156,5 +146,39 @@ func TestMissingScratchParent(t *testing.T) {
 	d := download{"https://example.org/test", out, "Video", "Best", "MP4", ""}
 	if err := d.run(t.Context(), nil); err == nil {
 		t.Fatal("missing temporary root")
+	}
+}
+
+func TestConcurrentDuplicateNames(t *testing.T) {
+	dir := t.TempDir()
+	work := t.TempDir()
+	src := filepath.Join(work, "a.song.mp4")
+	for _, path := range []string{src, filepath.Join(dir, "a.song.mp4"), filepath.Join(dir, "a.song-1.mp4")} {
+		if err := os.WriteFile(path, []byte(filepath.Base(path)), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 5)
+	for range 5 {
+		go func() {
+			p, err := publishMedia(work, dir, src)
+			if err == nil && (p.title != filepath.Base(p.file) || p.saved == nil) {
+				err = errors.New("missing saved path or identity")
+			}
+			done <- err
+		}()
+	}
+	for range 5 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	checkFile(t, filepath.Join(dir, "a.song.mp4"), "a.song.mp4")
+	checkFile(t, filepath.Join(dir, "a.song-1.mp4"), "a.song-1.mp4")
+	for _, n := range []string{"2", "3", "4", "5", "6"} {
+		checkFile(t, filepath.Join(dir, "a.song-"+n+".mp4"), "a.song.mp4")
+	}
+	if _, err := publishMedia(work, filepath.Join(dir, "missing"), src); err == nil {
+		t.Fatal("lost output error")
 	}
 }

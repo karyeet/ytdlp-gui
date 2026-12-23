@@ -63,7 +63,7 @@ func fakeDownloader(mode string) int {
 			return 5
 		}
 		return save()
-	case "boundary", "badext", "missing", "partial", "duplicate", "nosave", "overwrite":
+	case "boundary", "badext", "missing", "partial", "duplicate", "nosave":
 		fail := func(msg string) int { fmt.Fprintln(os.Stderr, "ERROR:", msg); return 2 }
 		if mode == "boundary" {
 			if _, ok := os.LookupEnv("PRIVATE_CANARY"); ok {
