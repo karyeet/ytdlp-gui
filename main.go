@@ -177,7 +177,7 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.quality.SetSelectedIndex(0)
 	w.format = widget.NewSelect(videoFormats, nil)
 	w.subtitles = widget.NewSelect([]string{"All", "Languages", "None"}, w.selectSubtitles)
-	w.subtitles.PlaceHolder = "All"
+	w.subtitles.PlaceHolder = "Languages"
 	w.subtitles.SetSelectedIndex(0)
 	w.media = widget.NewSelect(mediaTypes, func(media string) {
 		if media == "Audio" {
@@ -207,7 +207,7 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.updateFolderLabel()
 	folder.OnTapped = w.chooseFolder
 	open := quietButton("", theme.FolderOpenIcon(), func() { w.openFolder(w.folder) })
-	controls := container.NewHBox(paste, layout.NewSpacer(), w.media, caption("Quality"), w.quality, w.format, caption("Subtitles"), w.subtitles, caption("Save to"), folder, layout.NewSpacer(), open)
+	controls := container.New(layout.NewCustomPaddedHBoxLayout(2), paste, layout.NewSpacer(), w.media, caption("Quality"), w.quality, w.format, caption("Subtitles"), w.subtitles, caption("Save to"), folder, layout.NewSpacer(), open)
 	return container.NewPadded(container.NewPadded(controls))
 }
 

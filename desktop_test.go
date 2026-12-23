@@ -262,3 +262,20 @@ func TestLanguageChoices(t *testing.T) {
 		t.Fatalf("first choice: %q", codes.Text)
 	}
 }
+
+func TestSubtitleLabelFits(t *testing.T) {
+	w := desktop(t)
+	// Fyne sizes a select from its placeholder, even after a choice is made.
+	for _, option := range w.subtitles.Options {
+		reference := widget.NewSelect(nil, nil)
+		reference.PlaceHolder = option
+		if w.subtitles.Size().Width < reference.MinSize().Width {
+			t.Errorf("toolbar clips %q: have %v, need %v", option, w.subtitles.Size().Width, reference.MinSize().Width)
+		}
+	}
+	// Original is wider than either video format.
+	w.media.SetSelected("Audio")
+	if size := w.win.Content().MinSize(); size.Width > 800 {
+		t.Errorf("audio toolbar is too wide: %v", size)
+	}
+}
