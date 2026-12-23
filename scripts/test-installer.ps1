@@ -26,6 +26,9 @@ function Read-Value([string]$Query) {
 # Bit 3 of PID_WORDCOUNT declares a package installable with limited privileges.
 if (($database.SummaryInformation(0).Property(15) -band 8) -eq 0) { throw 'MSI requires elevation.' }
 if (Read-Value 'SELECT `Value` FROM `Property` WHERE `Property`=''ALLUSERS''') { throw 'Machine-wide installation enabled.' }
+if (!(Read-Value 'SELECT `Control` FROM `Control` WHERE `Type`=''CheckBox'' AND `Property`=''STARTMENUSHORTCUT''')) {
+    throw 'Missing Start menu shortcut checkbox.'
+}
 if (!(Read-Value 'SELECT `Control` FROM `Control` WHERE `Type`=''CheckBox'' AND `Property`=''DESKTOPSHORTCUT''')) {
     throw 'Missing desktop shortcut checkbox.'
 }
@@ -41,13 +44,17 @@ function Invoke-Msi([string]$Operation, [string[]]$Options = @()) {
     if ($process.ExitCode -ne 0) { throw "msiexec $Operation returned $($process.ExitCode)" }
 }
 
-function Assert-Shortcut([string]$Path) {
+function Assert-Shortcut([string]$Path, [bool]$Expected) {
+    if (!$Expected) {
+        if (Test-Path -LiteralPath $Path) { throw "Unexpected shortcut $Path" }
+        return
+    }
     if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing shortcut $Path" }
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
     if ($shortcut.TargetPath -ne $program) { throw "Wrong shortcut target for $Path" }
 }
 
-function Assert-Installation {
+function Assert-Installation([bool]$StartMenu, [bool]$DesktopIcon) {
     if ($engine.ProductState($product) -ne 5 -or $engine.ProductInfo($product, 'AssignmentType') -ne '0') {
         throw 'Missing per-user MSI registration.'
     }
@@ -57,7 +64,8 @@ function Assert-Installation {
             throw "Installed file differs from portable package: $($file.Name)"
         }
     }
-    Assert-Shortcut $menu
+    Assert-Shortcut $menu $StartMenu
+    Assert-Shortcut $desktop $DesktopIcon
 }
 
 function Uninstall-App {
@@ -71,19 +79,25 @@ function Uninstall-App {
 foreach ($path in @($installDir, $menu, $desktop)) {
     if (Test-Path -LiteralPath $path) { throw "Refusing to replace existing $path" }
 }
+# The default install creates only the Start menu shortcut.
 Invoke-Msi '/i'
-Assert-Installation
-if (Test-Path -LiteralPath $desktop) { throw 'Desktop shortcut should be opt-in.' }
+Assert-Installation -StartMenu $true -DesktopIcon $false
+Uninstall-App
+
+Invoke-Msi '/i' @('STARTMENUSHORTCUT=0')
+Assert-Installation -StartMenu $false -DesktopIcon $false
 Uninstall-App
 
 Invoke-Msi '/i' @('DESKTOPSHORTCUT=1')
-Assert-Installation
-Assert-Shortcut $desktop
+Assert-Installation -StartMenu $true -DesktopIcon $true
+Uninstall-App
+
+Invoke-Msi '/i' @('STARTMENUSHORTCUT=0', 'DESKTOPSHORTCUT=1')
+Assert-Installation -StartMenu $false -DesktopIcon $true
 $sentinel = Join-Path $installDir 'unrelated.txt'
 Set-Content -LiteralPath $sentinel -Value 'keep'
-Invoke-Msi '/i' @('REINSTALL=ALL', 'REINSTALLMODE=omus', 'DESKTOPSHORTCUT=1')
-Assert-Installation
-Assert-Shortcut $desktop
+Invoke-Msi '/i' @('REINSTALL=ALL', 'REINSTALLMODE=omus', 'STARTMENUSHORTCUT=0', 'DESKTOPSHORTCUT=1')
+Assert-Installation -StartMenu $false -DesktopIcon $true
 Uninstall-App
 if ((Get-Content -LiteralPath $sentinel -Raw).Trim() -ne 'keep') { throw 'Uninstall changed user data.' }
-Write-Output 'Per-user MSI, shortcut choices, repair and uninstall passed.'
+Write-Output 'Per-user MSI, all four shortcut choices, repair and uninstall passed.'

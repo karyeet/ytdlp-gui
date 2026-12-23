@@ -80,7 +80,8 @@ function Add-Product {
         'ProductName~yt-dlp GUI', 'Manufacturer~karyeet', 'ProductLanguage~1033',
         "ProductCode~$product", "ProductVersion~$Version", "UpgradeCode~$upgrade",
         'INSTALLLEVEL~1', 'ARPNOMODIFY~1', 'DefaultUIFont~Normal',
-        'SecureCustomProperties~DESKTOPSHORTCUT;OLDPRODUCTS;NEWPRODUCTS')
+        'STARTMENUSHORTCUT~1',
+        'SecureCustomProperties~STARTMENUSHORTCUT;DESKTOPSHORTCUT;OLDPRODUCTS;NEWPRODUCTS')
     Add-Table Upgrade 'UpgradeCode~VersionMin~VersionMax~Language~Attributes~Remove~ActionProperty' `
         's38~S20~S20~S255~i4~S255~s72' 'UpgradeCode~VersionMin~VersionMax~Language~Attributes' @(
             "$upgrade~~$Version~~512~~OLDPRODUCTS", "$upgrade~$Version~~~2~~NEWPRODUCTS")
@@ -99,8 +100,9 @@ function Add-Product {
         'Application~{99B474F6-3790-484B-B5C7-BA2405765541}~APPDIR~260~~ApplicationKey',
         'Tools~{71F342A3-782B-4F1C-880C-D7FA682F5352}~ToolsDir~260~~ToolsKey',
         'Licenses~{D0692FBC-DCDC-4439-938B-40546CC6462F}~LicensesDir~260~~LicensesKey',
+        'StartMenu~{E46CC8A4-29DB-4EAF-A08A-8167CA232D0C}~ProgramMenuFolder~260~STARTMENUSHORTCUT=1~StartMenuKey',
         'Desktop~{E719EB44-EDC7-40D5-B50B-024D71E3BE4E}~DesktopFolder~260~DESKTOPSHORTCUT=1~DesktopKey')
-    $components = 'Application','Tools','Licenses','Desktop'
+    $components = 'Application','Tools','Licenses','StartMenu','Desktop'
     Add-Table FeatureComponents 'Feature_~Component_' 's38~s72' 'Feature_~Component_' ($components | ForEach-Object { "Main~$_" })
     Add-Table Registry 'Registry~Root~Key~Name~Value~Component_' 's72~i2~l255~L255~L0~s72' Registry `
         ($components | ForEach-Object { "$($_)Key~1~Software\karyeet\yt-dlp GUI\Installer~$_~1~$_" })
@@ -108,34 +110,37 @@ function Add-Product {
         'RemoveTools~Tools~~ToolsDir~2', 'RemoveLicenses~Licenses~~LicensesDir~2', 'RemoveApp~Application~~APPDIR~2')
     Add-Table Shortcut 'Shortcut~Directory_~Name~Component_~Target~Arguments~Description~Hotkey~Icon_~IconIndex~ShowCmd~WkDir' `
         's72~s72~l128~s72~s72~S255~L255~I2~S72~I2~I2~S72' Shortcut @(
-        'StartMenu~ProgramMenuFolder~YTDLPGUI|yt-dlp GUI~Application~[#File1]~~~~~~1~APPDIR',
+        'StartMenu~ProgramMenuFolder~YTDLPGUI|yt-dlp GUI~StartMenu~[#File1]~~~~~~1~APPDIR',
         'DesktopLink~DesktopFolder~YTDLPGUI|yt-dlp GUI~Desktop~[#File1]~~~~~~1~APPDIR')
 }
 
 function Add-Dialogs {
     Add-Table TextStyle 'TextStyle~FaceName~Size~Color~StyleBits' 's72~s32~i2~I4~I2' TextStyle @(
         'Normal~Segoe UI~9~~', 'Title~Segoe UI~13~~1')
-    Add-Table CheckBox 'Property~Value' 's72~S64' Property 'DESKTOPSHORTCUT~1'
+    Add-Table CheckBox 'Property~Value' 's72~S64' Property @('STARTMENUSHORTCUT~1','DESKTOPSHORTCUT~1')
     Add-Table Dialog 'Dialog~HCentering~VCentering~Width~Height~Attributes~Title~Control_First~Control_Default~Control_Cancel' `
         's72~i2~i2~i2~i2~i4~L128~s50~S50~S50' Dialog @(
-        'Setup~50~50~320~146~7~yt-dlp GUI Setup~Shortcut~Install~Cancel',
+        'Setup~50~50~320~168~7~yt-dlp GUI Setup~MenuShortcut~Install~Cancel',
         'Finished~50~50~320~90~7~yt-dlp GUI Setup~Close~Close~Close')
     Add-Table Control 'Dialog_~Control~Type~X~Y~Width~Height~Attributes~Property~Text~Control_Next~Help' `
         's72~s50~s20~i2~i2~i2~i2~i4~S50~L0~S50~L50' 'Dialog_~Control' @(
         'Setup~Heading~Text~14~12~292~22~3~~{&Title}Install yt-dlp GUI~~',
-        'Setup~Info~Text~14~41~292~30~3~~Install for your Windows account and add yt-dlp GUI to your Start menu.~~',
-        'Setup~Shortcut~CheckBox~14~77~286~18~3~DESKTOPSHORTCUT~Create a &desktop shortcut~Install~',
-        'Setup~Install~PushButton~158~111~70~22~3~~&Install~Cancel~',
-        'Setup~Cancel~PushButton~236~111~70~22~3~~Cancel~Shortcut~',
-        'Finished~Info~Text~14~15~292~30~3~~yt-dlp GUI has been installed. Open it from the Start menu.~~',
+        'Setup~Info~Text~14~41~292~30~3~~Install for your Windows account. Choose where to add shortcuts.~~',
+        'Setup~MenuShortcut~CheckBox~14~77~286~18~3~STARTMENUSHORTCUT~Add to the &Start menu~Shortcut~',
+        'Setup~Shortcut~CheckBox~14~99~286~18~3~DESKTOPSHORTCUT~Create a &desktop shortcut~Install~',
+        'Setup~Install~PushButton~158~133~70~22~3~~&Install~Cancel~',
+        'Setup~Cancel~PushButton~236~133~70~22~3~~Cancel~MenuShortcut~',
+        'Finished~Info~Text~14~15~292~30~3~~yt-dlp GUI has been installed for your Windows account.~~',
         'Finished~Close~PushButton~236~54~70~22~3~~&Finish~Close~')
     Add-Table ControlEvent 'Dialog_~Control_~Event~Argument~Condition~Ordering' 's72~s50~s50~s255~S255~I2' `
         'Dialog_~Control_~Event~Argument~Condition' @(
-        'Setup~Install~EndDialog~Return~1~1','Setup~Cancel~EndDialog~Exit~1~1','Finished~Close~EndDialog~Return~1~1')
+        # An unchecked checkbox clears its property. Pass an explicit zero to override the MSI default.
+        'Setup~Install~[STARTMENUSHORTCUT]~0~NOT STARTMENUSHORTCUT~1',
+        'Setup~Install~EndDialog~Return~1~2','Setup~Cancel~EndDialog~Exit~1~1','Finished~Close~EndDialog~Return~1~1')
     $start = @('FindRelatedProducts~~25','LaunchConditions~~100','CostInitialize~~800','FileCost~~900','CostFinalize~~1000')
     $columns = 'Action~Condition~Sequence'
     $types = 's72~S255~I2'
-    # Collect the desktop choice before CostFinalize evaluates component conditions.
+    # Collect both shortcut choices before CostFinalize evaluates component conditions.
     Add-Table InstallUISequence $columns $types Action ($start + @(
         'Setup~NOT Installed AND NOT REMOVE~950','ExecuteAction~~1300','Finished~NOT Installed AND NOT REMOVE~-1'))
     Add-Table InstallExecuteSequence $columns $types Action ($start + @(
