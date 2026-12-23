@@ -45,6 +45,7 @@ if ($mapped -ne $bar) { throw 'Progress bar is not subscribed to Windows Install
 if (!(Read-Value 'SELECT `Control_` FROM `EventMapping` WHERE `Dialog_`=''Progress'' AND `Event`=''ActionText'' AND `Attribute`=''Text''')) {
     throw 'Missing installer status messages.'
 }
+$version = Read-Value 'SELECT `Value` FROM `Property` WHERE `Property`=''ProductVersion'''
 $product = Read-Value 'SELECT `Value` FROM `Property` WHERE `Property`=''ProductCode'''
 if ($product -notmatch '^\{[A-F0-9-]{36}\}$') { throw 'Invalid MSI product ID.' }
 [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($database)
@@ -57,8 +58,8 @@ $icons = Join-Path $env:LOCALAPPDATA 'fyne\com.github.karyeet.ytdlp-gui'
 $cache = Join-Path $env:LOCALAPPDATA 'ytdlp-gui'
 $download = Join-Path $env:USERPROFILE 'Downloads\ytgui-test-video.mp4'
 
-function Invoke-Msi([string]$Operation, [string[]]$Options = @(), [switch]$CheckProgress) {
-    $target = if ($Operation -eq '/x') { $product } else { '"' + $setup + '"' }
+function Invoke-Msi([string]$Operation, [string[]]$Options = @(), [switch]$CheckProgress, [string]$Package = $setup) {
+    $target = if ($Operation -eq '/x') { $product } else { '"' + $Package + '"' }
     $argsList = @($Operation, $target, '/norestart') + $Options
     if ($CheckProgress) {
         # Reduced UI runs authored progress dialogs without waiting for button clicks.
@@ -158,9 +159,32 @@ foreach ($path in @($registration, $installDir, $menu, $desktop, $settings, $ico
 }
 [void][IO.Directory]::CreateDirectory((Split-Path -Parent $download))
 Set-Content -LiteralPath $download -Value 'keep'
-# The default install creates only the Start menu shortcut.
+# Reproduce an upgrade between two CI builds with the same MSI version.
+# Stand in for an older unversioned app without downloading a previous build.
+$previous = Join-Path $env:RUNNER_TEMP ('previous-' + [guid]::NewGuid().ToString('N'))
+$payload = Join-Path $previous 'payload'
+foreach ($file in Get-ChildItem -LiteralPath $portable -Recurse -File) {
+    $dest = Join-Path $payload ($file.FullName.Substring($portable.Length + 1))
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $dest))
+    [IO.File]::WriteAllText($dest, 'previous build')
+}
+& "$PSScriptRoot\build-installer.ps1" -Bundle $payload -Destination $previous -Version $version
+Invoke-Msi '/i' -Package (Join-Path $previous 'ytdlp-gui-windows-amd64.msi')
+if ([IO.File]::ReadAllText($program) -ne 'previous build') { throw 'Missing previous build fixture.' }
+$oldCommand = (Get-ItemProperty -LiteralPath $registration).UninstallString
+$oldProduct = $oldCommand.Substring($oldCommand.Length - 38)
+# Make the unversioned file look modified, as it did on the affected PC.
+[IO.File]::SetLastWriteTimeUtc($program, [DateTime]::UtcNow.AddHours(8))
+[void][IO.Directory]::CreateDirectory($settings)
+$preferences = Join-Path $settings 'preferences.json'
+[IO.File]::WriteAllText($preferences, '{}')
+
+# Verify the installed EXE and tools byte for byte, including the icon before first launch.
 Invoke-Msi '/i' -CheckProgress
 Assert-Installation -StartMenu $true -DesktopIcon $false
+if ($oldProduct -eq $product -or $engine.ProductState($oldProduct) -eq 5) { throw 'Previous product still installed.' }
+if ([IO.File]::ReadAllText($preferences) -ne '{}') { throw 'Upgrade lost user preferences.' }
+Write-Output 'Same-version upgrade replaced the old executable and preserved preferences.'
 Uninstall-App
 
 Invoke-Msi '/i' @('STARTMENUSHORTCUT=0')

@@ -95,7 +95,9 @@ function Add-Product {
         'ProductName~yt-dlp GUI', 'Manufacturer~karyeet', 'ProductLanguage~1033',
         "ProductCode~$product", "ProductVersion~$Version", "UpgradeCode~$upgrade",
         'INSTALLLEVEL~1', 'ARPNOMODIFY~1', 'ARPSYSTEMCOMPONENT~1', 'DefaultUIFont~Normal',
-        'STARTMENUSHORTCUT~1',
+        # CI builds can share a version. Always replace the packaged files,
+        # even if Windows considers an unversioned EXE locally modified.
+        'REINSTALLMODE~amus', 'STARTMENUSHORTCUT~1',
         'SecureCustomProperties~STARTMENUSHORTCUT;DESKTOPSHORTCUT;OLDPRODUCTS;NEWPRODUCTS')
     Add-Table Upgrade 'UpgradeCode~VersionMin~VersionMax~Language~Attributes~Remove~ActionProperty' `
         's38~S20~S20~S255~i4~S255~s72' 'UpgradeCode~VersionMin~VersionMax~Language~Attributes' @(
