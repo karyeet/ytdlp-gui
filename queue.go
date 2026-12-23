@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"os"
 )
 
 type state int
@@ -24,6 +25,7 @@ type item struct {
 	meta                metadata
 	cover               image.Image
 	bytes               int64
+	saved               os.FileInfo
 }
 
 func (i *item) update(p progress) {
@@ -42,6 +44,7 @@ func (i *item) update(p progress) {
 	if p.file != "" {
 		i.file = p.file
 		i.bytes = p.bytes
+		i.saved = p.saved
 	}
 }
 

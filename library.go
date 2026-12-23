@@ -17,10 +17,10 @@ var playIndicator = fyne.NewStaticResource("play.svg", []byte(`<svg xmlns="http:
 
 type row struct {
 	widget.BaseWidget
-	icon          *widget.Icon
-	cover         *canvas.Image
-	title, detail *widget.Label
-	action        *widget.Button
+	icon           *widget.Icon
+	cover          *canvas.Image
+	title, detail  *widget.Label
+	action, remove *widget.Button
 }
 
 func newRow() fyne.CanvasObject {
@@ -30,6 +30,7 @@ func newRow() fyne.CanvasObject {
 		cover:  canvas.NewImageFromImage(nil),
 		detail: widget.NewLabel(""),
 		action: widget.NewButton("Cancel", nil),
+		remove: quietButton("", theme.DeleteIcon(), nil),
 	}
 	r.cover.FillMode = canvas.ImageFillStretch
 	r.cover.Hide()
@@ -46,7 +47,7 @@ func (r *row) CreateRenderer() fyne.WidgetRenderer {
 	tile.CornerRadius = 2
 	art := container.NewGridWrap(fyne.NewSize(72, 40.5), container.NewStack(tile, r.cover, container.NewCenter(r.icon)))
 	content := container.NewPadded(container.NewBorder(nil, nil, container.NewCenter(art),
-		container.NewCenter(r.action), container.New(layout.NewCustomPaddedVBoxLayout(-8), r.title, r.detail)))
+		container.NewCenter(container.NewHBox(r.action, r.remove)), container.New(layout.NewCustomPaddedVBoxLayout(-8), r.title, r.detail)))
 	return widget.NewSimpleRenderer(content)
 }
 
@@ -139,6 +140,12 @@ func (w *window) library() fyne.CanvasObject {
 
 		r.detail.SetText(j.description())
 		r.detail.Refresh()
+		r.remove.OnTapped = func() { w.confirmRemove(j) }
+		if j.state == active {
+			r.remove.Disable()
+		} else {
+			r.remove.Enable()
+		}
 		r.action.SetIcon(nil)
 		switch j.state {
 		case waiting, active:

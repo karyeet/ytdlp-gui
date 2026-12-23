@@ -135,6 +135,7 @@ type progress struct {
 	coverPath           string
 	cover               image.Image
 	bytes               int64
+	saved               os.FileInfo
 }
 
 func readProgress(r io.Reader, report func(progress)) (string, error) {
@@ -300,12 +301,19 @@ func copyMedia(folder, path string, info os.FileInfo) (progress, error) {
 		return p, err
 	}
 	n, copyErr := io.CopyN(out, in, info.Size())
+	written, _ := out.Stat()
 	closeErr := out.Close()
 	if err := errors.Join(copyErr, closeErr); err != nil {
 		os.Remove(dest)
 		return p, err
 	}
-	return progress{title: name, file: dest, bytes: n}, nil
+	// Only offer deletion for a file we created. Compare against the open
+	// handle and record the final timestamp after Windows closes the writer.
+	p = progress{title: name, file: dest, bytes: n}
+	if saved, err := os.Lstat(dest); err == nil && os.SameFile(written, saved) && saved.Size() == n {
+		p.saved = saved
+	}
+	return p, nil
 }
 
 func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, dir string, report func(progress)) error {
