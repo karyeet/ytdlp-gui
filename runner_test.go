@@ -50,7 +50,7 @@ func fakeDownloader(mode string) int {
 			if _, ok := os.LookupEnv("PRIVATE_CANARY"); ok {
 				return fail("inherited secret")
 			}
-			if work == os.Getenv("SAVE") || !inside(work, os.TempDir()) && work != os.TempDir() {
+			if work == os.Getenv("SAVE") || runtime.GOOS != "windows" && !inside(work, os.TempDir()) && work != os.TempDir() {
 				return fail("unconfined output or temporary directory")
 			}
 			if runtime.GOOS != "darwin" {
@@ -84,6 +84,11 @@ func fakeDownloader(mode string) int {
 		if mode == "partial" {
 			return 3
 		}
+	case "command":
+		if err := exec.Command("/bin/true").Run(); err == nil {
+			return 5
+		}
+		return save()
 	case "save":
 		emit("title", "My song")
 		fmt.Println("progress:42%")

@@ -58,18 +58,18 @@ func copyTool(path, dest string) error {
 	return errors.Join(err, f.Close())
 }
 
-var deriveSID = windows.NewLazySystemDLL("userenv.dll").NewProc("DeriveAppContainerSidFromAppContainerName")
+var userenv = windows.NewLazySystemDLL("userenv.dll")
+var createProfile = userenv.NewProc("CreateAppContainerProfile")
+var deleteProfile = userenv.NewProc("DeleteAppContainerProfile")
 
-// A fresh AppContainer identity has no permissions on previous downloads.
-func containerSID(base string) (*windows.SID, error) {
-	name, err := windows.UTF16PtrFromString("Karyeet.Download." + filepath.Base(base))
-	if err != nil {
-		return nil, err
-	}
+// Never share storage with another job or adopt an existing profile.
+func containerSID(name *uint16) (*windows.SID, error) {
 	var sid *windows.SID
-	status, _, _ := deriveSID.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&sid)))
+	n := uintptr(unsafe.Pointer(name))
+	status, _, _ := createProfile.Call(n, n, n, 0, 0, uintptr(unsafe.Pointer(&sid)))
+	runtime.KeepAlive(name)
 	if status != 0 {
-		return nil, fmt.Errorf("AppContainer SID: HRESULT %#x", status)
+		return nil, fmt.Errorf("CreateAppContainerProfile: HRESULT %#x", status)
 	}
 	return sid, nil
 }
@@ -98,17 +98,12 @@ type securityCapabilities struct {
 	count, reserved uint32
 }
 
-func launch(cmd *exec.Cmd, job windows.Handle, stdout, stderr windows.Handle) (windows.Handle, error) {
-	sid, err := containerSID(filepath.Dir(cmd.Dir))
-	if err != nil {
-		return 0, err
-	}
-	defer windows.FreeSid(sid)
+func launch(cmd *exec.Cmd, job windows.Handle, stdout, stderr windows.Handle, sid *windows.SID) (windows.Handle, error) {
 	if err := grantContainer(filepath.Dir(cmd.Path), sid, "FRFX"); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("tool access: %w", err)
 	}
 	if err := grantContainer(cmd.Dir, sid, "0x1301bf"); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("scratch access: %w", err)
 	}
 	network, err := windows.CreateWellKnownSid(windows.WinCapabilityInternetClientSid)
 	if err != nil {
@@ -163,7 +158,7 @@ func launch(cmd *exec.Cmd, job windows.Handle, stdout, stderr windows.Handle) (w
 	runtime.KeepAlive(list)
 	runtime.KeepAlive(caps)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("CreateProcess: %w", err)
 	}
 	windows.CloseHandle(pi.Thread)
 	return pi.Process, nil
@@ -190,8 +185,18 @@ func startTool(ctx context.Context, cmd *exec.Cmd) (func() error, error) {
 	}
 	defer writer.Close()
 	stdout := cmd.Stdout.(*os.File)
-	proc, err := launch(cmd, job, windows.Handle(stdout.Fd()), windows.Handle(writer.Fd()))
+	name, _ := windows.UTF16PtrFromString("Karyeet.Download." + filepath.Base(filepath.Dir(cmd.Dir)))
+	sid, err := containerSID(name)
 	if err != nil {
+		reader.Close()
+		windows.CloseHandle(job)
+		return nil, err
+	}
+	defer windows.FreeSid(sid)
+	cleanup := func() { deleteProfile.Call(uintptr(unsafe.Pointer(name))) }
+	proc, err := launch(cmd, job, windows.Handle(stdout.Fd()), windows.Handle(writer.Fd()), sid)
+	if err != nil {
+		cleanup()
 		reader.Close()
 		windows.CloseHandle(job)
 		return nil, err
@@ -210,6 +215,7 @@ func startTool(ctx context.Context, cmd *exec.Cmd) (func() error, error) {
 		}
 		windows.CloseHandle(proc)
 		windows.CloseHandle(job)
+		cleanup()
 		if err == nil && code != 0 {
 			err = fmt.Errorf("exit status %d", code)
 		}
