@@ -12,8 +12,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
+
 	"strconv"
 	"strings"
 	"unicode"
@@ -207,9 +207,7 @@ func cleanEnvironment(bin, work string) []string {
 	env := []string{"PATH=" + bin, "HOME=" + work, "TEMP=" + work, "TMP=" + work, "TMPDIR=" + work,
 		"USERPROFILE=" + work, "APPDATA=" + work, "LOCALAPPDATA=" + work, "DENO_DIR=" + work,
 		"DENO_NO_UPDATE_CHECK=1", "DENO_NO_PROMPT=1", "LANG=C.UTF-8"}
-	if root := os.Getenv("SystemRoot"); runtime.GOOS == "windows" {
-		env = append(env, "SystemRoot="+root)
-	}
+	env = platformEnvironment(env)
 	return env
 }
 
@@ -229,11 +227,14 @@ func (d download) run(ctx context.Context, report func(progress)) error {
 		return err
 	}
 	defer os.RemoveAll(base)
+	return d.runIn(ctx, tools, base, report)
+}
+func (d download) runIn(ctx context.Context, tools toolset, base string, report func(progress)) error {
 	work := filepath.Join(base, "work")
 	if err := os.Mkdir(work, 0700); err != nil {
 		return err
 	}
-	tools, err = stageTools(tools, base)
+	tools, err := stageTools(tools, base)
 	if err != nil {
 		return err
 	}
@@ -267,6 +268,10 @@ func publishMedia(work, folder, path string) (progress, error) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 		return p, errors.New("Missing or invalid download.")
 	}
+	return copyMedia(folder, path, info)
+}
+func copyMedia(folder, path string, info os.FileInfo) (progress, error) {
+	var p progress
 	in, err := os.Open(path)
 	if err != nil {
 		return p, err

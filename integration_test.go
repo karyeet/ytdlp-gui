@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"image/png"
 	"net/http"
@@ -85,5 +86,49 @@ func TestLocalDownload(t *testing.T) {
 	data, err := os.ReadFile(file)
 	if err != nil || !bytes.Equal(data, payload) {
 		t.Fatalf("downloaded bytes differ: %v", err)
+	}
+}
+
+func TestSandboxAudio(t *testing.T) {
+	root := os.Getenv("BUNDLE")
+	tools := filepath.Join(root, "tools")
+	// One second of silent mono PCM, no external media or network required.
+	var data bytes.Buffer
+	data.WriteString("RIFF")
+	put := func(v any) {
+		if err := binary.Write(&data, binary.LittleEndian, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(uint32(36 + 88200))
+	data.WriteString("WAVEfmt ")
+	put(uint32(16))
+	put(uint16(1))
+	put(uint16(1))
+	put(uint32(44100))
+	put(uint32(88200))
+	put(uint16(2))
+	put(uint16(16))
+	data.WriteString("data")
+	put(uint32(88200))
+	data.Write(make([]byte, 88200))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/wav")
+		http.ServeContent(w, r, "source.wav", time.Time{}, bytes.NewReader(data.Bytes()))
+	}))
+	defer server.Close()
+	previous, old, oldUpdates := bundleDir, packagedHashes, updates
+	t.Cleanup(func() { bundleDir, packagedHashes, updates = previous, old, oldUpdates })
+	bundleDir, packagedHashes, updates.checked = tools, os.Getenv("BUNDLE_HASHES"), true
+	d := download{server.URL + "/source.wav", t.TempDir(), "Audio", "Best", "MP3"}
+	var j item
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	if err := d.run(ctx, j.update); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.ReadFile(j.file)
+	if err != nil || filepath.Ext(j.file) != ".mp3" || len(out) < 1000 || !bytes.HasPrefix(out, []byte("ID3")) {
+		t.Fatal("invalid MP3 output", err, len(out))
 	}
 }

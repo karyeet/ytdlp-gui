@@ -53,7 +53,7 @@ func fakeDownloader(mode string) int {
 			if work == os.Getenv("SAVE") || runtime.GOOS != "windows" && !inside(work, os.TempDir()) && work != os.TempDir() {
 				return fail("unconfined output or temporary directory")
 			}
-			if runtime.GOOS != "darwin" {
+			{
 				if _, err := os.ReadFile(filepath.Join(os.Getenv("SAVE"), "unrelated.txt")); err == nil {
 					return fail("read neighboring file")
 				}

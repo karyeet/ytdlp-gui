@@ -62,3 +62,61 @@ func TestInvalidOrFailedDownloadsNeverPublish(t *testing.T) {
 		})
 	}
 }
+func TestScratchAndPublishFailures(t *testing.T) {
+	base := t.TempDir()
+	out := t.TempDir()
+	path := filepath.Join(base, "video.mp4")
+	if err := os.WriteFile(path, []byte("video"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := publishMedia(base, out, filepath.Join(out, "video.mp4")); err == nil {
+		t.Fatal("outside path accepted")
+	}
+	if _, err := publishMedia(base, out, base+string(os.PathSeparator)+".."+string(os.PathSeparator)+"video.mp4"); err == nil {
+		t.Fatal("escape")
+	}
+	if _, err := publishMedia(base, out, filepath.Join(base, "bad.cmd")); err == nil {
+		t.Fatal("executable file allowed")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := copyMedia(out, path+".gone", info); err == nil {
+		t.Fatal("missing input copied")
+	}
+	other := filepath.Join(base, "other.mp4")
+	if err := os.WriteFile(other, []byte("other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := copyMedia(out, other, info); err == nil {
+		t.Fatal("changed input copied")
+	}
+	if err := os.Truncate(path, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := copyMedia(out, path, info); err == nil {
+		t.Fatal("short read accepted")
+	}
+	if _, err := os.Stat(filepath.Join(out, "video.mp4")); !os.IsNotExist(err) {
+		t.Fatal("partial output left behind")
+	}
+	stubTool(t, "save")
+	d := download{"https://example.org", "relative", "Video", "Best", "Auto"}
+	if err := d.run(t.Context(), nil); err == nil {
+		t.Fatal("relative folder allowed")
+	}
+	d.folder = out
+	if err := d.runIn(t.Context(), toolset{}, filepath.Join(base, "missing"), nil); err == nil {
+		t.Fatal("invalid scratch accepted")
+	}
+	if err := d.runIn(t.Context(), toolset{}, t.TempDir(), nil); err == nil {
+		t.Fatal("missing tool accepted")
+	}
+	for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(k, path)
+	}
+	if err := d.run(t.Context(), nil); err == nil {
+		t.Fatal("ran without scratch")
+	}
+}

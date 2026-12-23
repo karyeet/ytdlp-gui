@@ -17,6 +17,22 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Keep the fallible OS allocation calls replaceable in error-path tests.
+var (
+	newJob          = windows.CreateJobObject
+	setJob          = windows.SetInformationJobObject
+	newPipe         = os.Pipe
+	tokenUser       = windows.Token.GetTokenUser
+	getACL          = (*windows.SECURITY_DESCRIPTOR).DACL
+	capability      = windows.CreateWellKnownSid
+	newAttributes   = windows.NewProcThreadAttributeList
+	updateAttribute = (*windows.ProcThreadAttributeListContainer).Update
+)
+
+func platformEnvironment(env []string) []string {
+	return append(env, "SystemRoot="+os.Getenv("SystemRoot"))
+}
+
 const executableSuffix = ".exe"
 
 // Stage only verified executables. Never change permissions on the user's
@@ -75,9 +91,9 @@ func containerSID(name *uint16) (*windows.SID, error) {
 }
 
 func grantContainer(dir string, sid *windows.SID, rights string) error {
-	// Private, newly created directories only. Owner Rights and SYSTEM
+	// Private, newly created directories only. The user and SYSTEM
 	// retain full control. The sandbox gets read/execute OR writable data.
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	user, err := tokenUser(windows.GetCurrentProcessToken())
 	if err != nil {
 		return err
 	}
@@ -85,7 +101,7 @@ func grantContainer(dir string, sid *windows.SID, rights string) error {
 	if err != nil {
 		return err
 	}
-	acl, _, err := sd.DACL()
+	acl, _, err := getACL(sd)
 	if err != nil {
 		return err
 	}
@@ -105,12 +121,12 @@ func launch(cmd *exec.Cmd, job windows.Handle, stdout, stderr windows.Handle, si
 	if err := grantContainer(cmd.Dir, sid, "0x1301bf"); err != nil {
 		return 0, fmt.Errorf("scratch access: %w", err)
 	}
-	network, err := windows.CreateWellKnownSid(windows.WinCapabilityInternetClientSid)
+	network, err := capability(windows.WinCapabilityInternetClientSid)
 	if err != nil {
 		return 0, err
 	}
 	caps := securityCapabilities{sid, &windows.SIDAndAttributes{Sid: network, Attributes: windows.SE_GROUP_ENABLED}, 1, 0}
-	list, err := windows.NewProcThreadAttributeList(3)
+	list, err := newAttributes(3)
 	if err != nil {
 		return 0, err
 	}
@@ -123,14 +139,18 @@ func launch(cmd *exec.Cmd, job windows.Handle, stdout, stderr windows.Handle, si
 	}
 	const security = 0x20009 // PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES
 	const jobs = 0x2000d     // PROC_THREAD_ATTRIBUTE_JOB_LIST
-	if err := list.Update(security, unsafe.Pointer(&caps), unsafe.Sizeof(caps)); err != nil {
-		return 0, err
-	}
-	if err := list.Update(jobs, unsafe.Pointer(&job), unsafe.Sizeof(job)); err != nil {
-		return 0, err
-	}
-	if err := list.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles), unsafe.Sizeof(handles)); err != nil {
-		return 0, err
+	for _, attr := range []struct {
+		key  uintptr
+		data unsafe.Pointer
+		size uintptr
+	}{
+		{security, unsafe.Pointer(&caps), unsafe.Sizeof(caps)},
+		{jobs, unsafe.Pointer(&job), unsafe.Sizeof(job)},
+		{windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles), unsafe.Sizeof(handles)},
+	} {
+		if err := updateAttribute(list, attr.key, attr.data, attr.size); err != nil {
+			return 0, err
+		}
 	}
 	var si windows.StartupInfoEx
 	si.Cb = uint32(unsafe.Sizeof(si))
@@ -138,16 +158,10 @@ func launch(cmd *exec.Cmd, job windows.Handle, stdout, stderr windows.Handle, si
 	si.StdOutput = stdout
 	si.StdErr = stderr
 	si.ProcThreadAttributeList = list.List()
-	exe, err := windows.UTF16PtrFromString(cmd.Path)
-	if err != nil {
-		return 0, err
-	}
-	line, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(cmd.Args))
-	if err != nil {
-		return 0, err
-	}
-	cwd, err := windows.UTF16PtrFromString(cmd.Dir)
-	if err != nil {
+	exe, e1 := windows.UTF16PtrFromString(cmd.Path)
+	line, e2 := windows.UTF16PtrFromString(windows.ComposeCommandLine(cmd.Args))
+	cwd, e3 := windows.UTF16PtrFromString(cmd.Dir)
+	if err := errors.Join(e1, e2, e3); err != nil {
 		return 0, err
 	}
 	slices.Sort(cmd.Env)
@@ -168,17 +182,17 @@ func startTool(ctx context.Context, cmd *exec.Cmd) (func() error, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	job, err := windows.CreateJobObject(nil, nil)
+	job, err := newJob(nil, nil)
 	if err != nil {
 		return nil, err
 	}
 	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
+	if _, err := setJob(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
 		windows.CloseHandle(job)
 		return nil, err
 	}
-	reader, writer, err := os.Pipe()
+	reader, writer, err := newPipe()
 	if err != nil {
 		windows.CloseHandle(job)
 		return nil, err
@@ -203,18 +217,26 @@ func startTool(ctx context.Context, cmd *exec.Cmd) (func() error, error) {
 	}
 	stdout.Close()
 	done := make(chan error, 1)
-	stop := context.AfterFunc(ctx, func() { windows.TerminateJobObject(job, 1) })
+	canceled := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { windows.TerminateJobObject(job, 1); close(canceled) })
+	drained := make(chan struct{})
 	go func() {
 		defer reader.Close()
 		_, _ = io.Copy(cmd.Stderr, reader)
+		close(drained)
+	}()
+	go func() {
 		_, err := windows.WaitForSingleObject(proc, windows.INFINITE)
-		stop()
+		if !stop() {
+			<-canceled
+		}
 		var code uint32
 		if err == nil {
 			err = windows.GetExitCodeProcess(proc, &code)
 		}
 		windows.CloseHandle(proc)
 		windows.CloseHandle(job)
+		<-drained
 		cleanup()
 		if err == nil && code != 0 {
 			err = fmt.Errorf("exit status %d", code)
