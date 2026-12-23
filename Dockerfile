@@ -7,6 +7,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 COPY *.go ./
+COPY cmd/cleanup/ cmd/cleanup/
 CMD ["go", "test", "./..."]
 
 FROM dev AS sources
@@ -34,8 +35,8 @@ FROM build AS package-linux
 COPY --from=linux /linux /linux
 RUN --mount=type=cache,target=/root/.cache/go-build \
     bash scripts/package.sh linux-amd64 /linux /out
-RUN --network=none bash scripts/build-deb.sh /out && \
-    INSTALLER_TEST_CONTAINER=1 bash scripts/test-deb.sh /out
+RUN --network=none bash scripts/build-linux-installer.sh /out && \
+    setpriv --reuid=65534 --regid=65534 --clear-groups bash scripts/test-linux-installer.sh /out
 
 FROM build AS package-windows
 COPY --from=windows /windows /windows
@@ -44,7 +45,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 FROM scratch AS linux-artifacts
 COPY --from=package-linux /out/ytdlp-gui-linux-amd64.tar.gz /
-COPY --from=package-linux /out/ytdlp-gui-linux-amd64.deb /
+COPY --from=package-linux /out/ytdlp-gui-linux-amd64.run /
 COPY --from=package-linux /out/ytdlp-gui-tool-sources.tar.gz /
 
 FROM scratch AS windows-artifacts

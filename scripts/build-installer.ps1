@@ -62,14 +62,29 @@ function Add-Payload {
     if ($process.ExitCode) { throw "MakeCab failed ($($process.ExitCode))" }
     Add-Table File 'File~Component_~FileName~FileSize~Version~Language~Attributes~Sequence' 's72~s72~l255~i4~S72~S20~I2~i2' File $rows
     Add-Table Media 'DiskId~LastSequence~DiskPrompt~Cabinet~VolumeLabel~Source' 'i2~i4~L64~S255~S32~S72' DiskId "1~$($files.Length)~~#payload.cab~~"
-    $view = $database.OpenView('INSERT INTO `_Streams` (`Name`, `Data`) VALUES (?, ?)')
+    Add-Stream 'INSERT INTO `_Streams` (`Name`, `Data`) VALUES (?, ?)' 'payload.cab'
+}
+
+function Add-Stream($Query, $File) {
+    $view = $database.OpenView($Query)
     $record = $engine.CreateRecord(2)
-    $record.StringData(1) = 'payload.cab'
-    $record.SetStream(2, [string](Join-Path $work 'payload.cab'))
+    $record.StringData(1) = $File
+    $record.SetStream(2, [string](Join-Path $work $File))
     $view.Execute($record)
     $view.Close()
     Close-Object $record
     Close-Object $view
+}
+
+function Add-Cleanup {
+    # Embed the helper in the MSI so an uninstall never executes a file from
+    # the user-writable installation directory. Type 1538 is a commit action
+    # (1024 + 512 + EXE 2) running as the installing user.
+    go build -mod=readonly -trimpath -ldflags '-s -w -H=windowsgui' -o (Join-Path $work 'Cleanup.exe') ./cmd/cleanup
+    if ($LASTEXITCODE) { throw 'Could not build uninstall helper.' }
+    Add-Table Binary 'Name~Data' 's72~v0' Name @()
+    Add-Stream 'INSERT INTO `Binary` (`Name`, `Data`) VALUES (?, ?)' 'Cleanup.exe'
+    Add-Table CustomAction 'Action~Type~Source~Target' 's72~i2~S72~S255' Action 'CleanUserData~1538~Cleanup.exe~--uninstall'
 }
 
 function Add-Product {
@@ -148,7 +163,8 @@ function Add-Dialogs {
         'ProcessComponents~~1600','UnpublishFeatures~~1800','RemoveShortcuts~~3200',
         'RemoveRegistryValues~~2600','RemoveFiles~~3500','RemoveFolders~~3600',
         'CreateFolders~~3700','InstallFiles~~4000','CreateShortcuts~~4500','WriteRegistryValues~~5000',
-        'RegisterUser~~6000','RegisterProduct~~6100','PublishFeatures~~6300','PublishProduct~~6400','InstallFinalize~~6600'))
+        'RegisterUser~~6000','RegisterProduct~~6100','PublishFeatures~~6300','PublishProduct~~6400',
+        'CleanUserData~Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE~6500','InstallFinalize~~6600'))
 }
 
 [void][IO.Directory]::CreateDirectory($work)
@@ -167,6 +183,7 @@ try {
     Add-Product
     Add-Dialogs
     Add-Payload
+    Add-Cleanup
     $database.Commit()
     Close-Object $database
     $database = $null

@@ -3,11 +3,14 @@
 !go.mod
 !go.sum
 !*.go
+!cmd/cleanup/*.go
 !scripts/
 scripts/*
 !scripts/fetch.sh
 !scripts/media.sh
 !scripts/package.sh
 !scripts/NOTICE.txt
-!scripts/build-deb.sh
-!scripts/test-deb.sh
+!scripts/build-linux-installer.sh
+!scripts/install-linux.sh
+!scripts/uninstall-linux.sh
+!scripts/test-linux-installer.sh
