@@ -131,8 +131,10 @@ jobs:
         include:
           - os: ubuntu-latest
             package: ytdlp-gui-linux-amd64.tar.gz
+            installer: ytdlp-gui-linux-amd64.run
           - os: windows-latest
             package: ytdlp-gui-windows-amd64.zip
+            installer: ytdlp-gui-windows-amd64.msi
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -156,6 +158,25 @@ jobs:
       - name: Verify and exercise the packaged tools
         shell: bash
         run: bash scripts/verify.sh "$PWD/bundle"
+      - name: Build and test the per-user Linux installer
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/build-installer.sh
+          bash scripts/test-installer.sh
+      - name: Build and test the per-user Windows installer
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $version = '0.0.0'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $version = $env:GITHUB_REF_NAME.Substring(1) }
+          ./scripts/build-installer.ps1 -Version $version
+          ./scripts/test-installer.ps1
+      - name: Upload tested installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: dist/${{ matrix.installer }}
+          archive: false
+          if-no-files-found: error
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -178,7 +199,9 @@ jobs:
           set -euo pipefail
           mac=ytdlp-gui-macos-arm64.tar.gz
           if [[ ! -f "$mac" ]]; then mac=ytdlp-gui-macos-amd64.tar.gz; fi
-          files=(ytdlp-gui-linux-amd64.tar.gz ytdlp-gui-windows-amd64.zip ytdlp-gui-tool-sources.tar.gz "$mac")
+          files=(ytdlp-gui-linux-amd64.tar.gz ytdlp-gui-windows-amd64.zip
+                 ytdlp-gui-linux-amd64.run ytdlp-gui-windows-amd64.msi
+                 ytdlp-gui-tool-sources.tar.gz "$mac")
           for file in "${files[@]}"; do
             [[ -f "$file" && ! -L "$file" ]] || exit 1
           done
@@ -191,6 +214,8 @@ jobs:
           subject-path: |
             dist/ytdlp-gui-linux-amd64.tar.gz
             dist/ytdlp-gui-windows-amd64.zip
+            dist/ytdlp-gui-linux-amd64.run
+            dist/ytdlp-gui-windows-amd64.msi
             dist/ytdlp-gui-tool-sources.tar.gz
             dist/${{ env.MAC_ASSET }}
             dist/SHA256SUMS
@@ -202,6 +227,7 @@ jobs:
         run: |
           set -euo pipefail
           for asset in ytdlp-gui-linux-amd64.tar.gz ytdlp-gui-windows-amd64.zip \
+            ytdlp-gui-linux-amd64.run ytdlp-gui-windows-amd64.msi \
             ytdlp-gui-tool-sources.tar.gz "$MAC_ASSET" SHA256SUMS; do
             gh attestation verify "$asset" --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build.yml" \
@@ -216,6 +242,7 @@ jobs:
           test -n "$PROVENANCE_URL"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             dist/ytdlp-gui-linux-amd64.tar.gz dist/ytdlp-gui-windows-amd64.zip \
+            dist/ytdlp-gui-linux-amd64.run dist/ytdlp-gui-windows-amd64.msi \
             dist/ytdlp-gui-tool-sources.tar.gz "dist/$MAC_ASSET" dist/SHA256SUMS \
             --notes "GitHub Actions signed the [build provenance]($PROVENANCE_URL) for these packages and checksums." \
             --verify-tag --generate-notes --title "yt-dlp GUI $GITHUB_REF_NAME"
