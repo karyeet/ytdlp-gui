@@ -131,7 +131,11 @@ function Assert-Installation([bool]$StartMenu, [bool]$DesktopIcon) {
         ($entry.PSObject.Properties['NoRemove'] -and $entry.NoRemove -eq 1)) {
         throw 'Missing or hidden Windows Installed apps entry.'
     }
+    if (!(Test-Path -LiteralPath "$portable\portable.flag") -or (Test-Path -LiteralPath "$installDir\portable.flag")) {
+        throw 'Portable mode marker must exist only in the ZIP.'
+    }
     foreach ($file in Get-ChildItem -LiteralPath $portable -File -Recurse) {
+        if ($file.Name -eq 'portable.flag') { continue }
         $dest = Join-Path $installDir ($file.FullName.Substring($portable.Length + 1))
         if ((Get-FileHash -LiteralPath $dest).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
             throw "Installed file differs from portable package: $($file.Name)"

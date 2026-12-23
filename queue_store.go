@@ -121,8 +121,8 @@ func (w *window) saveQueue() {
 			j.thumbnail = buf.Bytes()
 		}
 		q.Jobs = append(q.Jobs, savedItem{
-			ID: j.id, Link: j.link, Folder: j.folder, Media: j.media, Quality: j.quality, Format: j.format, Subtitles: j.subtitles,
-			State: j.state, Title: j.title, Status: j.status, File: j.file, Identity: j.identity, Bytes: j.bytes, Meta: j.meta, Thumbnail: j.thumbnail,
+			ID: j.id, Link: j.link, Folder: storedPath(j.folder), Media: j.media, Quality: j.quality, Format: j.format, Subtitles: j.subtitles,
+			State: j.state, Title: j.title, Status: j.status, File: storedPath(j.file), Identity: j.identity, Bytes: j.bytes, Meta: j.meta, Thumbnail: j.thumbnail,
 		})
 	}
 	data, err := json.Marshal(q)
@@ -147,6 +147,7 @@ func (s *queueStore) load() (queue, int, error) {
 	var jobs queue
 	seen := map[string]bool{}
 	for _, v := range q.Jobs {
+		v.Folder, v.File = restorePath(v.Folder), restorePath(v.File)
 		d := download{v.Link, v.Folder, v.Media, v.Quality, v.Format, v.Subtitles}
 		if _, err := d.arguments("ffmpeg"); err != nil || !jobID.MatchString(v.ID) || seen[v.ID] || v.State < waiting || v.State > paused ||
 			(v.State == completed && !outputPath(d.folder, v.File)) {

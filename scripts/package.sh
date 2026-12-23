@@ -21,7 +21,8 @@ CGO_ENABLED=1 go build -trimpath -mod=readonly -ldflags "$flags -X main.packaged
 mkdir -p "$out"
 cp scripts/NOTICE.txt "$bundle/"
 cd "$bundle"
-files=("ytdlp-gui$ext" NOTICE.txt SHA2-256SUMS SHA2-256SUMS.sig
+echo 'Keep this file beside the application to use local data and downloads.' > portable.flag
+files=("ytdlp-gui$ext" portable.flag NOTICE.txt SHA2-256SUMS SHA2-256SUMS.sig
        "tools/$dl" "tools/deno$ext" "tools/ffmpeg$ext" "tools/ffprobe$ext"
        licenses/{Deno,FFmpeg,LAME,LAME-notice,yt-dlp,yt-dlp-GPLv3}.txt)
 for file in "${files[@]}"; do

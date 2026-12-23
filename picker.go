@@ -58,6 +58,6 @@ func (w *window) builtInFolder() {
 
 func (w *window) saveFolder(path string) {
 	w.folder = path
-	w.app.Preferences().SetString("folder", path)
+	w.app.Preferences().SetString("folder", storedPath(path))
 	w.updateFolderLabel()
 }

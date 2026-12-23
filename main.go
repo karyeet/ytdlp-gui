@@ -99,6 +99,14 @@ type window struct {
 var newApplication = app.NewWithID
 
 func main() {
+	var err error
+	portableRoot, err = setupPortable(applicationPath)
+	if err != nil {
+		win := newApplication("").NewWindow("yt-dlp GUI")
+		win.SetContent(container.NewPadded(widget.NewLabel("Cannot open portable data. Extract the archive to a writable local folder.")))
+		win.ShowAndRun()
+		return
+	}
 	run(newApplication("com.github.karyeet.ytdlp-gui"))
 }
 
@@ -211,9 +219,12 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.quality.PlaceHolder = "2160p"
 	w.format.PlaceHolder = "Original"
 	w.media.SetSelectedIndex(0)
-	w.folder = w.app.Preferences().String("folder")
+	w.folder = restorePath(w.app.Preferences().String("folder"))
 	if !localPath(w.folder) {
 		home, _ := os.UserHomeDir()
+		if portableRoot != "" {
+			home = portableRoot
+		}
 		w.folder = filepath.Join(home, "Downloads")
 	}
 	folder := quietButton("", theme.MenuDropDownIcon(), nil)

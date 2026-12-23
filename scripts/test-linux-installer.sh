@@ -19,8 +19,10 @@ tar xzf "$out/ytdlp-gui-linux-amd64.tar.gz" -C "$work/portable"
 if HOME="$work/unsafe%F" bash "$setup"; then exit 1; fi
 bash "$setup"
 [[ -x $command && $command -ef $app/ytdlp-gui && -x $app/uninstall ]]
+[[ -f "$work/portable/portable.flag" && ! -e "$app/portable.flag" ]]
 grep -Fxq "Exec=\"$app/ytdlp-gui\"" "$desktop"
 while IFS= read -r file; do
+  [[ $file == portable.flag ]] && continue
   cmp "$work/portable/$file" "$app/$file"
 done < <(tar tzf "$out/ytdlp-gui-linux-amd64.tar.gz")
 mkdir -p "$XDG_CONFIG_HOME/fyne/$id" "$XDG_CACHE_HOME/fyne/$id" "$XDG_CACHE_HOME/ytdlp-gui/updates"
