@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-
 	"unsafe"
 
 	"golang.org/x/sys/unix"

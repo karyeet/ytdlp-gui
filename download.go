@@ -227,7 +227,13 @@ func (d download) run(ctx context.Context, report func(progress)) error {
 	if err := os.MkdirAll(d.folder, 0755); err != nil {
 		return err
 	}
-	base, err := os.MkdirTemp("", "ytdlp-gui-")
+	// A child reports its physical working directory (e.g. /private/var on macOS).
+	// Resolve only the trusted temp root, never a child-supplied output path.
+	parent, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		return err
+	}
+	base, err := os.MkdirTemp(parent, "ytdlp-gui-")
 	if err != nil {
 		return err
 	}

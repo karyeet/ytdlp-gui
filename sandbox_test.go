@@ -128,3 +128,33 @@ func TestCannotExecuteDownloadedProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestScratchAlias(t *testing.T) {
+	parent := t.TempDir()
+	real := t.TempDir()
+	alias := filepath.Join(parent, "temp")
+	if err := os.Symlink(real, alias); err != nil {
+		t.Skip("directory symlinks unavailable")
+	}
+	out := t.TempDir()
+	stubTool(t, "save")
+	for _, key := range []string{"TMPDIR", "TEMP", "TMP"} {
+		t.Setenv(key, alias)
+	}
+	d := download{"https://example.org/test", out, "Video", "Best", "Auto"}
+	if err := d.run(t.Context(), func(progress) {}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMissingScratchParent(t *testing.T) {
+	out := t.TempDir()
+	stubTool(t, "save")
+	for _, key := range []string{"TMPDIR", "TEMP", "TMP"} {
+		t.Setenv(key, filepath.Join(out, "gone"))
+	}
+	d := download{"https://example.org/test", out, "Video", "Best", "Auto"}
+	if err := d.run(t.Context(), nil); err == nil {
+		t.Fatal("missing temporary root")
+	}
+}
