@@ -63,7 +63,7 @@ function Invoke-Msi([string]$Operation, [string[]]$Options = @(), [switch]$Check
     if ($CheckProgress) {
         # Reduced UI runs authored progress dialogs without waiting for button clicks.
         $trace = Join-Path $env:RUNNER_TEMP 'installer-actions.log'
-        $argsList += @('/qr', '/la', ('"' + $trace + '"'))
+        $argsList += @('/qr', '/lai', ('"' + $trace + '"'))
     } else {
         $argsList += '/qn'
     }
@@ -71,9 +71,19 @@ function Invoke-Msi([string]$Operation, [string[]]$Options = @(), [switch]$Check
     if (!$process.WaitForExit(120000)) { throw 'Installer did not finish in two minutes.' }
     if ($process.ExitCode -ne 0) { throw "msiexec $Operation returned $($process.ExitCode)" }
     if ($CheckProgress) {
-        $started = Select-String -LiteralPath $trace -Pattern 'Action start .*: Progress\.'
-        Remove-Item -LiteralPath $trace
-        if (!$started) { throw 'Windows Installer skipped the progress dialog.' }
+        # MSI logs the dialog creation as an action and the sequence as status
+        # messages. Keep the log private to the runner, even on failure.
+        try {
+            $created = Select-String -LiteralPath $trace -Quiet -Pattern ': Progress\. Dialog created'
+            $started = Select-String -LiteralPath $trace -Quiet -Pattern '^Action start .*: Progress\.'
+            if (!$created -and !$started) {
+                $actions = @(Select-String -LiteralPath $trace -Pattern '^Action ').Count
+                throw "Progress dialog missing from $actions MSI action records."
+            }
+            Write-Output "Progress dialog created=$created, sequenced=$started"
+        } finally {
+            Remove-Item -LiteralPath $trace
+        }
     }
 }
 
