@@ -98,7 +98,7 @@ func TestLocalDownload(t *testing.T) {
 		}
 
 		gotTitle = gotTitle || p.title != "" && p.file == ""
-		gotProgress = gotProgress || p.status != ""
+		gotProgress = gotProgress || strings.Contains(p.status, "%")
 		if p.file != "" {
 			file = p.file
 		}

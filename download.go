@@ -93,7 +93,7 @@ func (d download) arguments(ffmpeg string) ([]string, error) {
 		"--print", "before_dl:title:%(title)j",
 		"--print", "before_dl:meta:%(.{duration_string,height,fps,uploader})j",
 		"--print", "after_move:file:%(filepath)j",
-		"--progress-template", "download:progress:%(progress._percent_str)s | %(progress._speed_str)s | ETA %(progress._eta_str)s",
+		"--progress-template", "download:transfer:%(progress.{filename,status,downloaded_bytes,total_bytes,total_bytes_estimate,speed,elapsed})j",
 		"--paths", ".", "--output", "%(title).160B [%(id)s].%(ext)s",
 	}
 	if ffmpeg != "" {
@@ -141,6 +141,7 @@ type progress struct {
 func readProgress(r io.Reader, report func(progress)) (string, error) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 4096), 1<<20)
+	var meter transferMeter
 	var failure string
 	for scanner.Scan() {
 		prefix, value, _ := strings.Cut(scanner.Text(), ":")
@@ -168,6 +169,11 @@ func readProgress(r io.Reader, report func(progress)) (string, error) {
 				m.Uploader = displayText(m.Uploader)
 				m.Duration = displayText(m.Duration)
 				report(progress{meta: m})
+			}
+		case "transfer":
+			var sample transferSample
+			if json.Unmarshal([]byte(value), &sample) == nil {
+				report(progress{status: meter.status(sample)})
 			}
 		case "progress":
 			report(progress{status: displayText(value)})
