@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -186,10 +187,10 @@ func TestStateTabs(t *testing.T) {
 func TestSubtitleSelection(t *testing.T) {
 	w := desktop(t)
 	w.jobs = queue{{state: active}}
-	if w.subtitles.Selected != "All" || w.subtitles.Disabled() {
-		t.Fatal("default subtitles should be All")
+	if !slices.Equal(w.subtitles.Options, []string{"Languages", "None"}) || w.subtitles.Selected != "Languages" || w.subtitles.Disabled() || w.win.Canvas().Overlays().Top() != nil {
+		t.Fatal("default should select languages without opening the dialog")
 	}
-	w.add("https://example.org/all")
+	w.add("https://example.org/default")
 	w.subtitles.SetSelected("None")
 	w.add("https://example.org/none")
 	choose := func() *widget.Entry {
@@ -206,12 +207,6 @@ func TestSubtitleSelection(t *testing.T) {
 	tap("Cancel")
 	if w.subtitles.Selected != "None" {
 		t.Fatal("cancel changed None")
-	}
-	w.subtitles.SetSelected("All")
-	choose()
-	tap("Cancel")
-	if w.subtitles.Selected != "All" {
-		t.Fatal("cancel changed All")
 	}
 	e := choose()
 	e.SetText("en,.*")
@@ -238,8 +233,8 @@ func TestSubtitleSelection(t *testing.T) {
 	}
 	w.format.SetSelected("MKV")
 	w.add("https://example.org/some")
-	w.subtitles.SetSelected("All")
-	if w.jobs[1].subtitles != "" || w.jobs[1].format != "MP4" || w.jobs[2].subtitles != "none" || w.jobs[3].subtitles != "en, fr, pt-BR" || w.jobs[3].format != "MKV" {
+	w.subtitles.SetSelected("None")
+	if w.jobs[1].subtitles != "en" || w.jobs[1].format != "MP4" || w.jobs[2].subtitles != "" || w.jobs[3].subtitles != "en, fr, pt-BR" || w.jobs[3].format != "MKV" {
 		t.Fatal("each job must keep its own subtitle and container options")
 	}
 }
@@ -253,7 +248,7 @@ func TestLanguageChoices(t *testing.T) {
 	if codes.Text != "pt-BR, EN, es, ja" || names.Selected != "" {
 		t.Fatalf("adding by name dropped or duplicated tags: %q", codes.Text)
 	}
-	names, codes = subtitleFields("none")
+	names, codes = subtitleFields("")
 	if codes.Text != "" || codes.Validate() == nil {
 		t.Fatal("need at least one language")
 	}

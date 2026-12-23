@@ -176,9 +176,11 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.quality = widget.NewSelect(qualities, nil)
 	w.quality.SetSelectedIndex(0)
 	w.format = widget.NewSelect(videoFormats, nil)
-	w.subtitles = widget.NewSelect([]string{"All", "Languages", "None"}, w.selectSubtitles)
+	w.subtitles = widget.NewSelect([]string{"Languages", "None"}, nil)
 	w.subtitles.PlaceHolder = "Languages"
 	w.subtitles.SetSelectedIndex(0)
+	w.subtitleLanguages = "en"
+	w.subtitles.OnChanged = w.selectSubtitles
 	w.media = widget.NewSelect(mediaTypes, func(media string) {
 		if media == "Audio" {
 			w.quality.Disable()

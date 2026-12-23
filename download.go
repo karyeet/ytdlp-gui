@@ -27,7 +27,7 @@ var audioFormats = []string{"Original", "MP3", "M4A"}
 
 type download struct {
 	link, folder, media, quality, format string
-	subtitles                            string // Empty selects all published languages, "none" disables subtitles.
+	subtitles                            string // Comma-separated language tags, empty for no subtitles.
 }
 
 func unsafeRune(r rune) bool {
@@ -118,14 +118,10 @@ func (d download) arguments(ffmpeg string) ([]string, error) {
 		}
 		format := strings.ToLower(d.format)
 		args = append(args, "--merge-output-format", format, "--remux-video", format)
-		if d.subtitles != "none" {
-			langs := "all,-live_chat"
-			if d.subtitles != "" {
-				var err error
-				langs, err = languageSelector(d.subtitles)
-				if err != nil {
-					return nil, err
-				}
+		if d.subtitles != "" {
+			langs, err := languageSelector(d.subtitles)
+			if err != nil {
+				return nil, err
 			}
 			args = append(args, "--embed-subs", "--sub-langs", langs, "--sub-format", "srt/vtt/ass/ttml/best", "--convert-subs", "srt")
 		}

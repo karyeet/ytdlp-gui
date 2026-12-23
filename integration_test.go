@@ -68,7 +68,7 @@ func TestLocalDownload(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	d := download{server.URL + "/watch", t.TempDir(), "Video", "Best", "MP4", ""}
+	d := download{server.URL + "/watch", t.TempDir(), "Video", "Best", "MP4", "en"}
 	if runtime.GOOS == "windows" {
 		embeddedFixture(t, payload, "video/mp4", "mp4")
 	}
@@ -253,10 +253,11 @@ func TestEmbeddedSubtitles(t *testing.T) {
 		format, subs string
 		want         []string
 	}{
-		{"MP4", "", []string{"eng", "spa"}},
-		{"MKV", "", []string{"eng", "spa"}},
+		{"MP4", "en", []string{"eng"}},
+		{"MKV", "en, es", []string{"eng", "spa"}},
 		{"MP4", "es", []string{"spa"}},
-		{"MKV", "none", nil},
+		{"MP4", "de", nil},
+		{"MKV", "", nil},
 	} {
 		t.Run(tc.format+"/"+tc.subs, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)

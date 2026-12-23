@@ -33,10 +33,8 @@ func languageSelector(input string) (string, error) {
 
 func (w *window) selectSubtitles(mode string) {
 	switch mode {
-	case "All":
-		w.subtitleLanguages = ""
 	case "None":
-		w.subtitleLanguages = "none"
+		w.subtitleLanguages = ""
 	case "Languages":
 		names, codes := subtitleFields(w.subtitleLanguages)
 		field := widget.NewFormItem("Codes", codes)
@@ -46,10 +44,7 @@ func (w *window) selectSubtitles(mode string) {
 				w.subtitleLanguages = codes.Text
 				return
 			}
-			switch w.subtitleLanguages {
-			case "":
-				w.subtitles.SetSelected("All")
-			case "none":
+			if w.subtitleLanguages == "" {
 				w.subtitles.SetSelected("None")
 			}
 		}, w.win)
@@ -66,9 +61,7 @@ func subtitleFields(current string) (*widget.Select, *widget.Entry) {
 		_, err := languageSelector(text)
 		return err
 	}
-	if current != "none" {
-		codes.SetText(current)
-	}
+	codes.SetText(current)
 	languages := map[string]string{
 		"Arabic": "ar", "Chinese": "zh", "Dutch": "nl", "English": "en",
 		"French": "fr", "German": "de", "Hindi": "hi", "Indonesian": "id",

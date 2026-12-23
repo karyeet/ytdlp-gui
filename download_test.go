@@ -57,12 +57,12 @@ func TestVideoDefaults(t *testing.T) {
 		t.Errorf("unexpected video formats %v", videoFormats)
 	}
 	for _, format := range []string{"MP4", "MKV"} {
-		d := download{link: "https://example.org/video", folder: t.TempDir(), media: "Video", quality: "Best", format: format}
+		d := download{link: "https://example.org/video", folder: t.TempDir(), media: "Video", quality: "Best", format: format, subtitles: "en"}
 		args, err := d.arguments("ffmpeg")
 		if err != nil {
 			t.Fatal(err)
 		}
-		for flag, want := range map[string]string{"--merge-output-format": strings.ToLower(format), "--remux-video": strings.ToLower(format), "--sub-langs": "all,-live_chat"} {
+		for flag, want := range map[string]string{"--merge-output-format": strings.ToLower(format), "--remux-video": strings.ToLower(format), "--sub-langs": "en(?:-.*)?"} {
 			if i := slices.Index(args, flag); i < 0 || args[i+1] != want {
 				t.Errorf("%s missing %s %s", format, flag, want)
 			}
@@ -75,7 +75,7 @@ func TestVideoDefaults(t *testing.T) {
 
 func TestSubtitleArguments(t *testing.T) {
 	d := download{link: "https://example.org/video", folder: t.TempDir(), media: "Video", quality: "Best", format: "MP4"}
-	for _, bad := range []string{" ", "all", "en,", ",fr", "--exec", "en.*", "en,-fr", "en|zh", "en\n--help", "en_us", "en-a23456789", strings.Repeat("en,", 180) + "fr"} {
+	for _, bad := range []string{" ", "all", "en,ALL", "none", "en,", ",fr", "--exec", "en.*", "en,-fr", "en|zh", "en\n--help", "en_us", "en-a23456789", strings.Repeat("en,", 180) + "fr"} {
 		d.subtitles = bad
 		if _, err := d.arguments("ffmpeg"); err == nil {
 			t.Errorf("accepted %q", bad)
@@ -86,10 +86,10 @@ func TestSubtitleArguments(t *testing.T) {
 	if err != nil || !slices.Contains(args, "--embed-subs") || !slices.Contains(args, "en(?:-.*)?,pt-BR(?:-.*)?,zh-Hant(?:-.*)?,fil(?:-.*)?") {
 		t.Fatal("bad language selection", args, err)
 	}
-	d.subtitles = "none"
+	d.subtitles = ""
 	for _, media := range []string{"Video", "Audio"} {
 		if media == "Audio" {
-			d.media, d.format, d.subtitles = media, "Original", ""
+			d.media, d.format, d.subtitles = media, "Original", "en"
 		}
 		args, err = d.arguments("ffmpeg")
 		if err != nil || strings.Contains(strings.Join(args, " "), "-sub") {
