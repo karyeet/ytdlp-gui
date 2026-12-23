@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,7 +38,7 @@ func displayText(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		if b.Len() >= 1024 {
-			b.WriteRune('…')
+			b.WriteRune('\u2026')
 			break
 		}
 		if unsafeRune(r) {
@@ -198,68 +199,134 @@ func (d diagnostics) message() string {
 	return displayText(msg)
 }
 
+// The downloader and every child get a small, explicit environment. In
+// particular, never forward credentials, proxy URLs or runtime search paths.
+var toolEnvironment = cleanEnvironment
+
+func cleanEnvironment(bin, work string) []string {
+	env := []string{"PATH=" + bin, "HOME=" + work, "TEMP=" + work, "TMP=" + work, "TMPDIR=" + work,
+		"USERPROFILE=" + work, "APPDATA=" + work, "LOCALAPPDATA=" + work, "DENO_DIR=" + work,
+		"DENO_NO_UPDATE_CHECK=1", "DENO_NO_PROMPT=1", "LANG=C.UTF-8"}
+	if root := os.Getenv("SystemRoot"); runtime.GOOS == "windows" {
+		env = append(env, "SystemRoot="+root)
+	}
+	return env
+}
+
 func (d download) run(ctx context.Context, report func(progress)) error {
 	tools, err := prepareTools(ctx, d.folder)
 	if err != nil {
 		return err
 	}
-	args, err := d.arguments(tools.ffmpeg)
-	if err != nil {
-		return err
+	if !localPath(d.folder) {
+		return errors.New("Invalid destination folder.")
 	}
 	if err := os.MkdirAll(d.folder, 0755); err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp("", "ytdlp-gui-")
-	if err == nil {
-		defer os.RemoveAll(dir)
-		args = append([]string{"--write-thumbnail", "--print", "before_dl:cover:%(thumbnails.-1.filepath)j", "--output", "thumbnail:" + filepath.Join(dir, "cover.%(ext)s")}, args...)
+	base, err := os.MkdirTemp("", "ytdlp-gui-")
+	if err != nil {
+		return err
 	}
-	args = append([]string{"--no-remote-components", "--no-js-runtimes", "--js-runtimes", "deno:" + tools.deno}, args...)
+	defer os.RemoveAll(base)
+	work := filepath.Join(base, "work")
+	if err := os.Mkdir(work, 0700); err != nil {
+		return err
+	}
+	tools, err = stageTools(tools, base)
+	if err != nil {
+		return err
+	}
+	staged := d
+	staged.folder = work
+	args, err := staged.arguments(tools.ffmpeg)
+	if err != nil {
+		return err
+	}
+	args = append([]string{"--write-thumbnail", "--print", "before_dl:cover:%(thumbnails.-1.filepath)j", "--output", "thumbnail:" + filepath.Join(work, "cover.%(ext)s"),
+		"--no-cache-dir", "--no-remote-components", "--no-js-runtimes", "--js-runtimes", "deno:" + tools.deno}, args...)
 	cmd := exec.CommandContext(ctx, tools.ytdlp, args...)
-	cmd.Dir = filepath.Dir(tools.deno)
-	cmd.Env = append(os.Environ(), "PATH="+cmd.Dir, "DENO_NO_UPDATE_CHECK=1", "DENO_NO_PROMPT=1")
-	return d.runCommand(ctx, cmd, dir, report)
+	cmd.Dir = work
+	cmd.Env = toolEnvironment(filepath.Dir(tools.deno), work)
+	return d.runCommand(ctx, cmd, work, report)
+}
+
+// Never trust an output name from the child's progress stream. Copy into a
+// new file so executable bits, links and child-specific ACLs stay in scratch.
+func publishMedia(work, folder, path string) (progress, error) {
+	var p progress
+	if !outputPath(work, path) {
+		return p, errors.New("Invalid download path.")
+	}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".mp4", ".m4v", ".webm", ".mkv", ".mov", ".flv", ".avi", ".mpeg", ".mpg", ".ts", ".3gp", ".m4a", ".mp3", ".aac", ".ogg", ".oga", ".opus", ".wav", ".flac", ".mka", ".weba":
+	default:
+		return p, errors.New("Unsupported download type.")
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return p, errors.New("Missing or invalid download.")
+	}
+	in, err := os.Open(path)
+	if err != nil {
+		return p, err
+	}
+	defer in.Close()
+	current, err := in.Stat()
+	if err != nil || !os.SameFile(info, current) {
+		return p, errors.New("Download changed.")
+	}
+	name := filepath.Base(path)
+	dest := filepath.Join(folder, name)
+	out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+	if err != nil {
+		return p, err
+	}
+	n, copyErr := io.CopyN(out, in, info.Size())
+	closeErr := out.Close()
+	if err := errors.Join(copyErr, closeErr); err != nil {
+		os.Remove(dest)
+		return p, err
+	}
+	return progress{title: name, file: dest, bytes: n}, nil
 }
 
 func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, dir string, report func(progress)) error {
-	configureProcess(cmd)
 	output, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
 	}
+	defer output.Close()
 	var diag diagnostics
 	cmd.Stderr = &diag
-	if err := cmd.Start(); err != nil {
-		return err
+	wait, err := startTool(ctx, cmd)
+	if err != nil {
+		cmd.Stdout.(*os.File).Close()
+		return fmt.Errorf("Download sandbox: %w", err)
 	}
+	var result string
+	files := 0
 	haveCover := false
 	failure, readErr := readProgress(output, func(p progress) {
 		if p.file != "" {
-			if !outputPath(d.folder, p.file) {
-				return
-			}
-			info, err := os.Lstat(p.file)
-			if err != nil || !info.Mode().IsRegular() {
-				return
-			}
-			p.bytes = info.Size()
+			files++
+			result = p.file
+			p.file, p.title = "", ""
 		}
-		// yt-dlp stages the thumbnail next to the video before moving it.
-		if dir != "" && p.coverPath != "" && outputPath(d.folder, p.coverPath) {
+		if p.coverPath != "" && outputPath(dir, p.coverPath) {
 			p.cover = decodeCover(p.coverPath)
 			haveCover = p.cover != nil
 		}
-		if dir != "" && !haveCover && (p.file != "" || p.meta != (metadata{})) {
+		if !haveCover && (files != 0 || p.meta != (metadata{})) {
 			p.cover = loadCover(dir)
 			haveCover = p.cover != nil
 		}
 		report(p)
 	})
 	if readErr != nil {
-		_ = output.Close()
+		output.Close()
 	}
-	err = cmd.Wait()
+	err = wait()
 	if msg := diag.message(); msg != "" {
 		failure = msg
 	}
@@ -272,7 +339,12 @@ func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, dir string, rep
 		return errors.New(failure)
 	case err != nil:
 		return fmt.Errorf("yt-dlp: %w", err)
-	default:
-		return nil
+	case files != 1:
+		return errors.New("Expected one completed download.")
 	}
+	saved, err := publishMedia(dir, d.folder, result)
+	if err == nil {
+		report(saved)
+	}
+	return err
 }

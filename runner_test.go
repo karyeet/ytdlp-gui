@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,15 +30,64 @@ func TestMain(m *testing.M) {
 
 func fakeDownloader(mode string) int {
 	emit := func(key, path string) { value, _ := json.Marshal(path); fmt.Printf("%s:%s\n", key, value) }
-	switch mode {
-	case "save":
-		emit("title", "My song")
-		fmt.Println("progress:42%")
-		path := filepath.Join(os.Getenv("SAVE"), "song.webm")
+	work := os.Args[slices.Index(os.Args, "--paths")+1]
+	save := func() int {
+		name := "song.webm"
+		if mode == "track" {
+			name = filepath.Base(os.Args[len(os.Args)-1]) + ".webm"
+		}
+		path := filepath.Join(work, name)
 		if os.WriteFile(path, []byte("bytes"), 0600) != nil {
 			return 2
 		}
 		emit("file", path)
+		return 0
+	}
+	switch mode {
+	case "boundary", "badext", "missing", "partial", "duplicate", "nosave", "overwrite":
+		fail := func(msg string) int { fmt.Fprintln(os.Stderr, "ERROR:", msg); return 2 }
+		if mode == "boundary" {
+			if _, ok := os.LookupEnv("PRIVATE_CANARY"); ok {
+				return fail("inherited secret")
+			}
+			if work == os.Getenv("SAVE") || !inside(work, os.TempDir()) && work != os.TempDir() {
+				return fail("unconfined output or temporary directory")
+			}
+			if runtime.GOOS != "darwin" {
+				if _, err := os.ReadFile(filepath.Join(os.Getenv("SAVE"), "unrelated.txt")); err == nil {
+					return fail("read neighboring file")
+				}
+				if os.WriteFile(filepath.Join(os.Getenv("SAVE"), "escape"), nil, 0600) == nil {
+					return fail("wrote outside scratch")
+				}
+				if os.WriteFile(filepath.Join(filepath.Dir(os.Args[0]), "unexpected"), nil, 0600) == nil {
+					return fail("modified tools")
+				}
+			}
+			emit("title", work)
+		}
+		path := filepath.Join(work, "song.webm")
+		if mode == "badext" {
+			path = filepath.Join(work, "run.exe")
+		}
+		if mode != "missing" {
+			if os.WriteFile(path, []byte("downloaded"), 0600) != nil {
+				return fail("write failed")
+			}
+		}
+		if mode != "nosave" {
+			emit("file", path)
+		}
+		if mode == "duplicate" {
+			emit("file", path)
+		}
+		if mode == "partial" {
+			return 3
+		}
+	case "save":
+		emit("title", "My song")
+		fmt.Println("progress:42%")
+		return save()
 	case "private":
 		fmt.Fprintln(os.Stderr, "ERROR: private recording")
 		return 1
@@ -49,28 +99,35 @@ func fakeDownloader(mode string) int {
 	case "track":
 		emit("title", "Track")
 		fmt.Println("progress:40%")
+		return save()
 	case "cover":
-		fixture := os.Getenv("FIXTURE")
+
 		for _, arg := range os.Args {
 			if !strings.HasPrefix(arg, "thumbnail:") {
 				continue
 			}
 			path := filepath.Join(filepath.Dir(strings.TrimPrefix(arg, "thumbnail:")), "cover.png")
-			file := filepath.Join(fixture, "fixture.png")
-			data, err := os.ReadFile(file)
-			if err != nil || os.WriteFile(path, data, 0600) != nil || os.WriteFile(filepath.Join(fixture, "path"), []byte(path), 0600) != nil {
+			if !writeCover(path) {
 				return 2
 			}
+			emit("title", path)
 			fmt.Println(`meta:{"height":720}`)
 			fmt.Println("progress:45%")
-			emit("file", file)
-			return 0
+			return save()
 		}
 		return 2
 	case "staged":
 		fmt.Println("cover:NA")
-		emit("cover", os.Getenv("STAGED_ART"))
+		path := os.Getenv("STAGED_ART")
+		if path == "" {
+			path = filepath.Join(work, "staged.png")
+			if !writeCover(path) {
+				return 2
+			}
+		}
+		emit("cover", path)
 		fmt.Println("progress:12%")
+		return save()
 	case "isolation":
 		args := os.Args
 		if os.Getenv("DENO_NO_UPDATE_CHECK") != "1" || !strings.Contains(strings.Join(args, " "), "--no-js-runtimes --js-runtimes deno:") || os.Getenv("PATH") != filepath.Dir(args[0]) {
@@ -94,6 +151,15 @@ func fakeDownloader(mode string) int {
 	return 0
 }
 
+func writeCover(path string) bool {
+	f, err := os.Create(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return png.Encode(f, image.NewRGBA(image.Rect(0, 0, 640, 240))) == nil
+}
+
 func stubTool(t *testing.T, mode string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -106,7 +172,7 @@ func stubTool(t *testing.T, mode string) string {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, name)
-	if err := os.Link(self, path); err != nil {
+	{
 		data, err := os.ReadFile(self)
 		if err != nil {
 			t.Fatal(err)
@@ -117,6 +183,15 @@ func stubTool(t *testing.T, mode string) string {
 	}
 	t.Setenv("PATH", dir)
 	t.Setenv("YTDLP_GUI_FIXTURE", mode)
+	oldEnv := toolEnvironment
+	toolEnvironment = func(dir, work string) []string {
+		env := cleanEnvironment(dir, work)
+		for _, key := range []string{"YTDLP_GUI_FIXTURE", "SAVE", "STAGED_ART", "EXPECTED"} {
+			env = append(env, key+"="+os.Getenv(key))
+		}
+		return append(env, "GOCOVERDIR="+work)
+	}
+	t.Cleanup(func() { toolEnvironment = oldEnv })
 	old := prepareTools
 	prepareTools = func(context.Context, string) (toolset, error) {
 		return toolset{ytdlp: path, deno: filepath.Join(dir, "deno"+executableSuffix)}, nil
@@ -235,15 +310,6 @@ func TestWorkerAdvancesQueue(t *testing.T) {
 
 func TestArtworkLifecycle(t *testing.T) {
 	dir := t.TempDir()
-	f, err := os.Create(filepath.Join(dir, "fixture.png"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := png.Encode(f, image.NewRGBA(image.Rect(0, 0, 640, 240))); err != nil {
-		t.Fatal(err)
-	}
-	f.Close()
-	t.Setenv("FIXTURE", dir)
 	stubTool(t, "cover")
 	d := download{"https://example.org/video", dir, "Video", "Best", "Auto"}
 	var j item
@@ -258,11 +324,7 @@ func TestArtworkLifecycle(t *testing.T) {
 	if j.cover == nil || j.meta.Height != 720 || j.bytes == 0 {
 		t.Fatal("missing output metadata")
 	}
-	path, err := os.ReadFile(filepath.Join(dir, "path"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(strings.TrimSpace(string(path))); !os.IsNotExist(err) {
+	if _, err := os.Stat(j.title); !os.IsNotExist(err) {
 		t.Fatal("leaked temporary artwork")
 	}
 }
@@ -283,7 +345,11 @@ func TestStagedArtwork(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.Close()
-		t.Setenv("STAGED_ART", path)
+		if outside {
+			t.Setenv("STAGED_ART", path)
+		} else {
+			t.Setenv("STAGED_ART", "")
+		}
 		stubTool(t, "staged")
 		d := download{"https://example.org/test", folder, "Video", "Best", "Auto"}
 		var j item
@@ -310,8 +376,8 @@ func TestProcessIsolation(t *testing.T) {
 	}
 	var j item
 	d := download{link, folder, "Video", "Best", "Auto"}
-	if err := d.run(t.Context(), j.update); err != nil {
-		t.Fatal(err)
+	if err := d.run(t.Context(), j.update); err == nil {
+		t.Fatal("invalid files accepted")
 	}
 	if j.file != "" || j.title != "Song" {
 		t.Fatalf("unexpected subprocess output: %+v", j)

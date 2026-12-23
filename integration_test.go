@@ -77,7 +77,7 @@ func TestLocalDownload(t *testing.T) {
 		}
 	})
 	if err != nil {
-		t.Fatal("local fixture download failed")
+		t.Fatal("local fixture download failed", err)
 	}
 	if !gotHeight || !gotCover || !gotTitle || !gotProgress || filepath.Dir(file) != d.folder {
 		t.Fatal("missing download metadata")
