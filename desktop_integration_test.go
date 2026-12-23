@@ -312,8 +312,14 @@ func TestLiveYouTube(t *testing.T) {
 	for w.jobs.busy() {
 		step()
 	}
-	if !j.canDeleteFile() || filepath.Ext(j.file) != ".mp4" || j.bytes == 0 {
-		t.Fatal("YouTube download failed. Check service availability, rate limits and the bundled tools")
+	if j.state != completed {
+		t.Fatal("YouTube download failed:", liveFailureReason(j.status))
+	}
+	if !j.canDeleteFile() {
+		t.Fatal("saved file identity could not be verified")
+	}
+	if filepath.Ext(j.file) != ".mp4" || j.bytes == 0 {
+		t.Fatal("expected a nonempty MP4")
 	}
 	probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+executableSuffix),
 		"-v", "error", "-show_entries", "stream=codec_type,height", "-of", "json", j.file)
@@ -327,7 +333,7 @@ func TestLiveYouTube(t *testing.T) {
 	if err != nil || json.Unmarshal(out, &result) != nil {
 		t.Fatal("could not inspect downloaded media")
 	}
-	audio, video := false, false
+	audio, height := false, 0
 	for _, stream := range result.Streams {
 		switch stream.Type {
 		case "audio":
@@ -336,10 +342,55 @@ func TestLiveYouTube(t *testing.T) {
 			if stream.Height <= 0 || stream.Height > 360 {
 				t.Fatal("video does not respect the quality selection")
 			}
-			video = true
+			height = stream.Height
 		}
 	}
-	if !audio || !video {
+	if !audio || height == 0 {
 		t.Fatal("expected both video and audio")
+	}
+	t.Logf("Verified MP4 with audio and %dp video (%d bytes)", height, j.bytes)
+}
+
+// Downloader messages may include signed media URLs. Only emit fixed labels.
+func liveFailureReason(status string) string {
+	s := strings.ToLower(status)
+	switch {
+	case strings.Contains(s, "sign in") || strings.Contains(s, "not a bot"):
+		return "YouTube requested a sign-in or bot check"
+	case strings.Contains(s, "http error 429"):
+		return "HTTP 429 (rate limited)"
+	case strings.Contains(s, "http error 403"):
+		return "HTTP 403 (forbidden)"
+	case strings.Contains(s, "requested format"):
+		return "requested format unavailable"
+	case strings.Contains(s, "video unavailable"):
+		return "video unavailable"
+	case strings.HasPrefix(s, "download sandbox:"):
+		return "sandbox startup failed"
+	case strings.Contains(s, "failed verification"):
+		return "bundled tool verification failed"
+	case strings.Contains(s, "postprocessing:"):
+		return "media postprocessing failed"
+	default:
+		return "unclassified download error"
+	}
+}
+
+func TestDesktopLiveDiagnostics(t *testing.T) {
+	const sensitive = " https://example.invalid/video?token=private"
+	for _, tc := range []struct{ status, want string }{
+		{"Sign in to confirm you’re not a bot", "YouTube requested a sign-in or bot check"},
+		{"HTTP Error 429: Too Many Requests", "HTTP 429 (rate limited)"},
+		{"HTTP Error 403: Forbidden", "HTTP 403 (forbidden)"},
+		{"Requested format is not available", "requested format unavailable"},
+		{"Video unavailable", "video unavailable"},
+		{"Download sandbox: failed", "sandbox startup failed"},
+		{"ffmpeg failed verification", "bundled tool verification failed"},
+		{"Postprocessing: ffmpeg returned an error", "media postprocessing failed"},
+		{"unrecognized error", "unclassified download error"},
+	} {
+		if got := liveFailureReason(tc.status + sensitive); got != tc.want {
+			t.Errorf("incorrect or unsafe diagnostic for %q", tc.status)
+		}
 	}
 }
