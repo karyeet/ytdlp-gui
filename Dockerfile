@@ -8,8 +8,9 @@ WORKDIR /src
 FROM toolchain AS dev
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
-COPY *.go ./
+COPY *.go icon.svg ./
 COPY cmd/cleanup/ cmd/cleanup/
+COPY cmd/winicon/ cmd/winicon/
 CMD ["go", "test", "./..."]
 
 # Keep native media builds independent of GUI, Go module and installer changes.
@@ -48,6 +49,11 @@ COPY scripts/test-linux-installer.sh scripts/
 RUN --network=none setpriv --reuid=65534 --regid=65534 --clear-groups bash scripts/test-linux-installer.sh /out
 
 FROM build AS package-windows
+# Both shortcuts use the target executable's first icon. Generate it only
+# in this build stage so the portable EXE and MSI contain the same resource.
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    go run -mod=readonly ./cmd/winicon < icon.svg > /tmp/download.ico && \
+    echo '1 ICON "/tmp/download.ico"' | x86_64-w64-mingw32-windres -J rc -O coff -o icon_windows_amd64.syso
 COPY --from=windows /windows /windows
 RUN --mount=type=cache,target=/root/.cache/go-build \
     bash scripts/package.sh windows-amd64 /windows /out

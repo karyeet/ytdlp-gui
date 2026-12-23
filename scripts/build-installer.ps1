@@ -147,6 +147,8 @@ function Add-Dialogs {
     Add-Table Dialog 'Dialog~HCentering~VCentering~Width~Height~Attributes~Title~Control_First~Control_Default~Control_Cancel' `
         's72~i2~i2~i2~i2~i4~L128~s50~S50~S50' Dialog @(
         'Setup~50~50~320~168~7~yt-dlp GUI Setup~MenuShortcut~Install~Cancel',
+        # Visible and minimizable, without the modal bit that would block ExecuteAction.
+        'Progress~50~50~320~104~5~yt-dlp GUI Setup~Heading~~',
         'Finished~50~50~320~90~7~yt-dlp GUI Setup~Close~Close~Close')
     Add-Table Control 'Dialog_~Control~Type~X~Y~Width~Height~Attributes~Property~Text~Control_Next~Help' `
         's72~s50~s20~i2~i2~i2~i2~i4~S50~L0~S50~L50' 'Dialog_~Control' @(
@@ -156,8 +158,13 @@ function Add-Dialogs {
         'Setup~Shortcut~CheckBox~14~99~286~18~3~DESKTOPSHORTCUT~Create a &desktop shortcut~Install~',
         'Setup~Install~PushButton~158~133~70~22~3~~&Install~Cancel~',
         'Setup~Cancel~PushButton~236~133~70~22~3~~Cancel~MenuShortcut~',
+        'Progress~Heading~Text~14~12~292~22~3~~{&Title}Installing yt-dlp GUI~~',
+        'Progress~Status~Text~14~40~292~18~3~~Preparing to install...~~',
+        'Progress~Bar~ProgressBar~14~64~292~16~1~~~~',
         'Finished~Info~Text~14~15~292~30~3~~yt-dlp GUI has been installed for your Windows account.~~',
         'Finished~Close~PushButton~236~54~70~22~3~~&Finish~Close~')
+    Add-Table EventMapping 'Dialog_~Control_~Event~Attribute' 's72~s50~s50~s50' 'Dialog_~Control_~Event' @(
+        'Progress~Bar~SetProgress~Progress', 'Progress~Status~ActionText~Text')
     Add-Table ControlEvent 'Dialog_~Control_~Event~Argument~Condition~Ordering' 's72~s50~s50~s255~S255~I2' `
         'Dialog_~Control_~Event~Argument~Condition' @(
         # An unchecked checkbox clears its property. Pass an explicit zero to override the MSI default.
@@ -168,7 +175,8 @@ function Add-Dialogs {
     $types = 's72~S255~I2'
     # Collect both shortcut choices before CostFinalize evaluates component conditions.
     Add-Table InstallUISequence $columns $types Action ($start + @(
-        'Setup~NOT Installed AND NOT REMOVE~950','ExecuteAction~~1300','Finished~NOT Installed AND NOT REMOVE~-1'))
+        'Setup~NOT Installed AND NOT REMOVE~950','Progress~NOT Installed AND NOT REMOVE~960',
+        'ExecuteAction~~1300','Finished~NOT Installed AND NOT REMOVE~-1'))
     Add-Table InstallExecuteSequence $columns $types Action ($start + @(
         'InstallValidate~~1400','InstallInitialize~~1500','RemoveExistingProducts~OLDPRODUCTS~1510',
         'ProcessComponents~~1600','UnpublishFeatures~~1800','RemoveShortcuts~~3200',

@@ -32,6 +32,19 @@ if (!(Read-Value 'SELECT `Control` FROM `Control` WHERE `Type`=''CheckBox'' AND 
 if (!(Read-Value 'SELECT `Control` FROM `Control` WHERE `Type`=''CheckBox'' AND `Property`=''DESKTOPSHORTCUT''')) {
     throw 'Missing desktop shortcut checkbox.'
 }
+# A modal progress window would block ExecuteAction and freeze installation.
+$bar = Read-Value 'SELECT `Control` FROM `Control` WHERE `Dialog_`=''Progress'' AND `Type`=''ProgressBar'''
+$attributes = Read-Value 'SELECT `Attributes` FROM `Dialog` WHERE `Dialog`=''Progress'''
+$show = Read-Value 'SELECT `Sequence` FROM `InstallUISequence` WHERE `Action`=''Progress'''
+$execute = Read-Value 'SELECT `Sequence` FROM `InstallUISequence` WHERE `Action`=''ExecuteAction'''
+if (!$bar -or ([int]$attributes -band 3) -ne 1 -or [int]$show -le 0 -or [int]$show -ge [int]$execute) {
+    throw 'Missing visible, modeless installation progress dialog.'
+}
+$mapped = Read-Value 'SELECT `Control_` FROM `EventMapping` WHERE `Dialog_`=''Progress'' AND `Event`=''SetProgress'' AND `Attribute`=''Progress'''
+if ($mapped -ne $bar) { throw 'Progress bar is not subscribed to Windows Installer progress.' }
+if (!(Read-Value 'SELECT `Control_` FROM `EventMapping` WHERE `Dialog_`=''Progress'' AND `Event`=''ActionText'' AND `Attribute`=''Text''')) {
+    throw 'Missing installer status messages.'
+}
 $product = Read-Value 'SELECT `Value` FROM `Property` WHERE `Property`=''ProductCode'''
 if ($product -notmatch '^\{[A-F0-9-]{36}\}$') { throw 'Invalid MSI product ID.' }
 [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($database)
@@ -44,11 +57,42 @@ $icons = Join-Path $env:LOCALAPPDATA 'fyne\com.github.karyeet.ytdlp-gui'
 $cache = Join-Path $env:LOCALAPPDATA 'ytdlp-gui'
 $download = Join-Path $env:USERPROFILE 'Downloads\ytgui-test-video.mp4'
 
-function Invoke-Msi([string]$Operation, [string[]]$Options = @()) {
+function Invoke-Msi([string]$Operation, [string[]]$Options = @(), [switch]$CheckProgress) {
     $target = if ($Operation -eq '/x') { $product } else { '"' + $setup + '"' }
-    $argsList = @($Operation, $target, '/qn', '/norestart') + $Options
-    $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $argsList -PassThru -Wait -WindowStyle Hidden
+    $argsList = @($Operation, $target, '/norestart') + $Options
+    if ($CheckProgress) {
+        # Reduced UI runs authored progress dialogs without waiting for button clicks.
+        $trace = Join-Path $env:RUNNER_TEMP 'installer-actions.log'
+        $argsList += @('/qr', '/la', ('"' + $trace + '"'))
+    } else {
+        $argsList += '/qn'
+    }
+    $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $argsList -PassThru -WindowStyle Hidden
+    if (!$process.WaitForExit(120000)) { throw 'Installer did not finish in two minutes.' }
     if ($process.ExitCode -ne 0) { throw "msiexec $Operation returned $($process.ExitCode)" }
+    if ($CheckProgress) {
+        $started = Select-String -LiteralPath $trace -Pattern 'Action start .*: Progress\.'
+        Remove-Item -LiteralPath $trace
+        if (!$started) { throw 'Windows Installer skipped the progress dialog.' }
+    }
+}
+
+Add-Type -AssemblyName System.Drawing
+function Assert-AppIcon([string]$Path) {
+    $icon = [Drawing.Icon]::ExtractAssociatedIcon($Path)
+    if (!$icon) { throw "Missing application icon in $Path" }
+    $image = $icon.ToBitmap()
+    try {
+        $background = $image.GetPixel($image.Width / 4, $image.Height / 4)
+        $arrow = $image.GetPixel($image.Width / 2, $image.Height / 2)
+        if ($background.G -lt 100 -or $background.R -gt 40 -or $background.B -gt 100 -or
+            $arrow.R -lt 220 -or $arrow.G -lt 220 -or $arrow.B -lt 220) {
+            throw "Windows did not extract the green download icon from $Path"
+        }
+    } finally {
+        $image.Dispose()
+        $icon.Dispose()
+    }
 }
 
 function Assert-Shortcut([string]$Path, [bool]$Expected) {
@@ -59,6 +103,10 @@ function Assert-Shortcut([string]$Path, [bool]$Expected) {
     if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing shortcut $Path" }
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
     if ($shortcut.TargetPath -ne $program) { throw "Wrong shortcut target for $Path" }
+    # An empty icon location tells Explorer to use the target's first icon.
+    $source = ($shortcut.IconLocation -replace ',\s*0$', '').Trim('"')
+    if (!$source) { $source = $shortcut.TargetPath }
+    Assert-AppIcon $source
 }
 
 function Assert-Installation([bool]$StartMenu, [bool]$DesktopIcon) {
@@ -78,6 +126,8 @@ function Assert-Installation([bool]$StartMenu, [bool]$DesktopIcon) {
             throw "Installed file differs from portable package: $($file.Name)"
         }
     }
+    if ($entry.DisplayIcon -ne $program) { throw 'Wrong Installed apps icon.' }
+    Assert-AppIcon $program
     Assert-Shortcut $menu $StartMenu
     Assert-Shortcut $desktop $DesktopIcon
 }
@@ -99,7 +149,7 @@ foreach ($path in @($registration, $installDir, $menu, $desktop, $settings, $ico
 [void][IO.Directory]::CreateDirectory((Split-Path -Parent $download))
 Set-Content -LiteralPath $download -Value 'keep'
 # The default install creates only the Start menu shortcut.
-Invoke-Msi '/i'
+Invoke-Msi '/i' -CheckProgress
 Assert-Installation -StartMenu $true -DesktopIcon $false
 Uninstall-App
 
@@ -125,4 +175,4 @@ Assert-Installation -StartMenu $false -DesktopIcon $true
 foreach ($path in $state) { if (!(Test-Path -LiteralPath $path)) { throw "Repair removed $path" } }
 Uninstall-App -KeepFolder $true
 if ((Get-Content -LiteralPath $sentinel -Raw).Trim() -ne 'keep') { throw 'Uninstall changed user data.' }
-Write-Output 'Per-user MSI, Installed apps registration, all shortcut choices, repair and cleanup passed.'
+Write-Output 'Per-user MSI, shortcut icons, progress dialog, Installed apps registration, all shortcut choices, repair and cleanup passed.'

@@ -3,6 +3,8 @@
 !go.mod
 !go.sum
 !*.go
+!icon.svg
+!cmd/winicon/*.go
 !cmd/cleanup/*.go
 !scripts/
 scripts/*
