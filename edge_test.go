@@ -53,6 +53,11 @@ func TestFolderInteractions(t *testing.T) {
 }
 
 func TestMainEntryPoint(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HOME"} {
+		t.Setenv(name, root)
+	}
+	openTestQueue(t, root)
 	a := test.NewApp()
 	defer a.Quit()
 	saved := newApplication

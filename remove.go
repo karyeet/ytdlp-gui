@@ -68,7 +68,9 @@ func (w *window) confirmRemove(j *item) {
 					return
 				}
 			}
+			w.discard(j)
 			w.jobs = slices.Delete(w.jobs, idx, idx+1)
+			w.saveQueue()
 			w.refresh()
 		}, w.win)
 	erase.OnChanged = func(checked bool) {

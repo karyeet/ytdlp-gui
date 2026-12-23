@@ -56,11 +56,11 @@ func TestQueue(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	q := queue{{state: active, cancel: cancel}, {state: waiting}, {state: waiting}}
-	if q.next() != nil {
+	if q.next(1) != nil {
 		t.Fatal("two downloads would run at once")
 	}
 	q[0].finish(context.Canceled)
-	if ctx.Err() == nil || q[0].state != canceled || q.next() != q[1] {
+	if ctx.Err() == nil || q[0].state != paused || q.next(1) != q[1] {
 		t.Fatal("queue did not advance")
 	}
 }

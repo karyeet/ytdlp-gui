@@ -232,3 +232,14 @@ func TestOversizeDownloader(t *testing.T) {
 		t.Fatal("oversize accepted")
 	}
 }
+
+func TestInvalidFileHandle(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "closed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if platformID(f, nil) != "" {
+		t.Fatal("identified closed handle")
+	}
+}

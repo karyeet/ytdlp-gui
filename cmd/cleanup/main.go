@@ -15,6 +15,7 @@ const appID = "com.github.karyeet.ytdlp-gui"
 
 var (
 	asset = regexp.MustCompile(`^[0-9a-f]{64}` + regexp.QuoteMeta(assetSuffix) + "$")
+	job   = regexp.MustCompile("^[0-9a-f]{32}$")
 	stage = regexp.MustCompile(`^\.stage-[0-9]+$`)
 )
 
@@ -27,11 +28,24 @@ func main() {
 	clean(config, "fyne", func(dir *os.Root) {
 		prune(dir, appID, removeFile("preferences.json"))
 	})
+	settings, _ := os.UserConfigDir()
+	clean(settings, "ytdlp-gui", func(dir *os.Root) {
+		removeFile("queue.json")(dir)
+		removeFile("queue.lock")(dir)
+	})
 	clean(cache, "fyne", func(dir *os.Root) {
 		prune(dir, appID, removeFile("icon.png"))
 	})
 	clean(cache, "ytdlp-gui", func(dir *os.Root) {
 		prune(dir, "updates", cleanUpdates)
+		prune(dir, "partials", func(partials *os.Root) {
+			entries, _ := fs.ReadDir(partials.FS(), ".")
+			for _, entry := range entries {
+				if entry.IsDir() && job.MatchString(entry.Name()) {
+					_ = partials.RemoveAll(entry.Name())
+				}
+			}
+		})
 	})
 }
 

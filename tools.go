@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -88,12 +89,15 @@ func withUpdates(ctx context.Context, tools toolset, folder string) (toolset, er
 	if inside(cache, folder) {
 		return toolset{}, errors.New("Choose a destination outside the update cache.")
 	}
+	updateMu.Lock()
+	defer updateMu.Unlock()
 	tools.ytdlp = updates.selectTool(ctx, cache, tools.ytdlp)
 	return tools, nil
 }
 
-// Only the serial download worker uses this updater. Check once on the
-// first download, reauthenticating the cached files before every use.
+// Serialize signed update selection, including changes to the shared cache.
+var updateMu sync.Mutex
+
 type updater struct {
 	key     *rsa.PublicKey
 	client  *http.Client

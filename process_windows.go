@@ -242,7 +242,7 @@ func startTool(ctx context.Context, cmd *exec.Cmd) (func() error, error) {
 	}
 	defer writer.Close()
 	stdout := cmd.Stdout.(*os.File)
-	name, _ := windows.UTF16PtrFromString("Karyeet.Download." + filepath.Base(filepath.Dir(cmd.Dir)))
+	name, _ := windows.UTF16PtrFromString("Karyeet.Download." + filepath.Base(filepath.Dir(filepath.Dir(cmd.Path))))
 	sid, err := containerSID(name)
 	if err != nil {
 		reader.Close()

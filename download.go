@@ -88,7 +88,7 @@ func (d download) arguments(ffmpeg string) ([]string, error) {
 		return nil, errors.New("Invalid URL, output folder or download options.")
 	}
 	args := []string{
-		"--ignore-config", "--no-plugin-dirs", "--windows-filenames", "--no-playlist", "--playlist-items", "1", "--no-simulate", "--no-overwrites",
+		"--ignore-config", "--no-plugin-dirs", "--windows-filenames", "--no-playlist", "--playlist-items", "1", "--no-simulate", "--no-overwrites", "--continue", "--part",
 		"--encoding", "utf-8", "--newline", "--progress", "--progress-delta", "0.25", "--color", "never",
 		"--print", "before_dl:title:%(title)j",
 		"--print", "before_dl:meta:%(.{duration_string,height,fps,uploader})j",
@@ -220,6 +220,10 @@ func cleanEnvironment(bin, work string) []string {
 }
 
 func (d download) run(ctx context.Context, report func(progress)) error {
+	return d.runWithWork(ctx, "", report)
+}
+
+func (d download) runWithWork(ctx context.Context, work string, report func(progress)) error {
 	tools, err := prepareTools(ctx, d.folder)
 	if err != nil {
 		return err
@@ -241,13 +245,31 @@ func (d download) run(ctx context.Context, report func(progress)) error {
 		return err
 	}
 	defer os.RemoveAll(base)
-	return d.runIn(ctx, tools, base, report)
+	if work == "" {
+		return d.runIn(ctx, tools, base, report)
+	}
+	if inside(filepath.Dir(work), d.folder) {
+		return errors.New("Choose a destination outside the partial download cache.")
+	}
+	if err := prepareWork(work); err != nil {
+		return err
+	}
+	err = d.execute(ctx, tools, base, work, report)
+	if err == nil {
+		_ = os.RemoveAll(work)
+	} else {
+		_ = trimWork(work)
+	}
+	return err
 }
 func (d download) runIn(ctx context.Context, tools toolset, base string, report func(progress)) error {
 	work := filepath.Join(base, "work")
 	if err := os.Mkdir(work, 0700); err != nil {
 		return err
 	}
+	return d.execute(ctx, tools, base, work, report)
+}
+func (d download) execute(ctx context.Context, tools toolset, base, work string, report func(progress)) error {
 	tools, err := stageTools(tools, base)
 	if err != nil {
 		return err

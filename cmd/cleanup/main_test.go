@@ -52,6 +52,9 @@ func TestUninstall(t *testing.T) {
 	}
 	put(t, filepath.Join(config, "fyne", id, "preferences.json"))
 	put(t, filepath.Join(cache, "fyne", id, "icon.png"))
+	put(t, filepath.Join(config, "ytdlp-gui", "queue.json"))
+	put(t, filepath.Join(config, "ytdlp-gui", "queue.lock"))
+	put(t, filepath.Join(cache, "ytdlp-gui", "partials", strings.Repeat("a", 32), "song.mp4.part"))
 	put(t, filepath.Join(updates, "current.json"))
 	put(t, filepath.Join(updates, asset))
 	put(t, filepath.Join(updates, ".stage-12345", "file"))
@@ -65,7 +68,7 @@ func TestUninstall(t *testing.T) {
 	os.Args[1] = "--uninstall"
 	main()
 	main()
-	for _, dir := range []string{filepath.Join(config, "fyne"), filepath.Join(cache, "fyne"), filepath.Join(cache, "ytdlp-gui")} {
+	for _, dir := range []string{filepath.Join(config, "ytdlp-gui"), filepath.Join(config, "fyne"), filepath.Join(cache, "fyne"), filepath.Join(cache, "ytdlp-gui")} {
 		if _, err := os.Lstat(dir); !os.IsNotExist(err) {
 			t.Errorf("left %s: %v", dir, err)
 		}
@@ -79,6 +82,7 @@ func TestPreserveUnownedFiles(t *testing.T) {
 	_, config, cache := profile(t)
 	updates := filepath.Join(cache, "ytdlp-gui", "updates")
 	files := []string{
+		filepath.Join(cache, "ytdlp-gui", "partials", "unrelated", "other.mp4"),
 		filepath.Join(config, "fyne", "settings.json"),
 		filepath.Join(config, "fyne", "other.app", "preferences.json"),
 		filepath.Join(config, "fyne", id, "song.mp3"),

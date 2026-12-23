@@ -15,9 +15,13 @@ const (
 	completed
 	canceled
 	failed
+	paused
 )
 
 type item struct {
+	id        string
+	thumbnail []byte
+	identity  string
 	download
 	state               state
 	title, status, file string
@@ -34,6 +38,7 @@ func (i *item) update(p progress) {
 	}
 	if p.cover != nil {
 		i.cover = p.cover
+		i.thumbnail = nil
 	}
 	if p.title != "" && (p.file == "" || i.title == "" || i.title == i.link) {
 		i.title = p.title
@@ -53,7 +58,7 @@ func (i *item) finish(err error) {
 	i.cancel = nil
 	switch {
 	case errors.Is(err, context.Canceled):
-		i.state, i.status = canceled, "Canceled"
+		i.state, i.status = paused, "Paused"
 	case err != nil:
 		i.state, i.status = failed, err.Error()
 	default:
@@ -63,17 +68,25 @@ func (i *item) finish(err error) {
 
 type queue []*item
 
-func (q queue) next() *item {
-	var first *item
-	for _, i := range q {
-		if i.state == active {
-			return nil
-		}
-		if i.state == waiting && first == nil {
-			first = i
+func (q queue) running() int {
+	count := 0
+	for _, j := range q {
+		if j.state == active {
+			count++
 		}
 	}
-	return first
+	return count
+}
+
+func (q queue) next(limit int) *item {
+	if q.running() < limit {
+		for _, j := range q {
+			if j.state == waiting {
+				return j
+			}
+		}
+	}
+	return nil
 }
 
 func (q queue) busy() bool {

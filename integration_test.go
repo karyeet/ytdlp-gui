@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -57,6 +58,7 @@ func usePackagedTools(t *testing.T) {
 // Exercise the package with no network beyond the loopback media fixture.
 func TestLocalDownload(t *testing.T) {
 	usePackagedTools(t)
+	var resumed atomic.Bool
 	payload := bytes.Repeat([]byte("test video payload"), 4096)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -69,6 +71,9 @@ func TestLocalDownload(t *testing.T) {
 			png.Encode(w, sampleCover(1))
 			return
 		case "/sample.mp4":
+			if r.Header.Get("Range") == "bytes=16384-" {
+				resumed.Store(true)
+			}
 		default:
 			http.NotFound(w, r)
 			return
@@ -107,6 +112,23 @@ func TestLocalDownload(t *testing.T) {
 	data, err := os.ReadFile(file)
 	if err != nil || !bytes.Equal(data, payload) {
 		t.Fatalf("downloaded bytes differ: %v", err)
+	}
+	if runtime.GOOS == "linux" {
+		work := filepath.Join(t.TempDir(), "job")
+		if err := prepareWork(work); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(work, filepath.Base(file)+".part"), payload[:16384], 0600); err != nil {
+			t.Fatal(err)
+		}
+		var result item
+		if err := d.runWithWork(ctx, work, result.update); err != nil {
+			t.Fatal(err)
+		}
+		data, err = os.ReadFile(result.file)
+		if err != nil || !bytes.Equal(data, payload) || !resumed.Load() || file == result.file {
+			t.Fatal("missing HTTP range resume or incorrect file")
+		}
 	}
 }
 

@@ -73,6 +73,8 @@ func (t greenTheme) Size(name fyne.ThemeSizeName) float32 {
 }
 
 type window struct {
+	store                             *queueStore
+	parallel                          *widget.Select
 	app                               fyne.App
 	win                               fyne.Window
 	media, quality, format, subtitles *widget.Select
@@ -107,6 +109,16 @@ func run(a fyne.App) {
 	w.win.Resize(fyne.NewSize(900, 540))
 	w.win.SetCloseIntercept(w.close)
 	w.win.Canvas().Focus(w.entry)
+	config, _ := os.UserConfigDir()
+	cache, _ := os.UserCacheDir()
+	store, err := openQueue(config, cache)
+	if err != nil {
+		dialog.ShowError(err, w.win)
+	} else {
+		defer store.lock.Close()
+		w.store = store
+		w.restoreQueue()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go w.notifyUpdate(ctx, http.DefaultClient, version)
@@ -153,7 +165,7 @@ func (w *window) close() {
 	if w.closing {
 		return
 	}
-	dialog.ShowConfirm("Stop downloads?", "Closing will cancel active and queued downloads.", func(ok bool) {
+	dialog.ShowConfirm("Pause downloads?", "Close and keep your queue? Downloads can resume where the source supports it.", func(ok bool) {
 		if !ok {
 			return
 		}
@@ -161,10 +173,11 @@ func (w *window) close() {
 		for _, j := range w.jobs {
 			if j.state == active {
 				j.cancel()
-				return
 			}
 		}
-		w.win.Close()
+		if w.jobs.running() == 0 {
+			w.win.Close()
+		}
 	}, w.win)
 }
 
@@ -354,11 +367,21 @@ func (w *window) filters() fyne.CanvasObject {
 		}
 		w.refresh()
 	}
+	w.parallel = widget.NewSelect([]string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, nil)
+	w.parallel.SetSelectedIndex(0)
+	w.parallel.OnChanged = func(string) { w.startNext() }
 	clear := quietButton("Clear finished", nil, func() {
-		w.jobs = slices.DeleteFunc(w.jobs, func(j *item) bool { return j.state == completed || j.state == canceled })
+		w.jobs = slices.DeleteFunc(w.jobs, func(j *item) bool {
+			if j.state == completed || j.state == canceled {
+				w.discard(j)
+				return true
+			}
+			return false
+		})
+		w.saveQueue()
 		w.refresh()
 	})
-	return container.NewPadded(container.NewVBox(container.NewHBox(tabs, layout.NewSpacer(), w.count, search, order, clear), w.search))
+	return container.NewPadded(container.NewVBox(container.NewHBox(tabs, layout.NewSpacer(), caption("Parallel"), w.parallel, w.count, search, order, clear), w.search))
 }
 
 func (j *item) matches(filter string) bool {
@@ -366,7 +389,7 @@ func (j *item) matches(filter string) bool {
 	case "All":
 		return true
 	case "In progress":
-		return j.state == active || j.state == waiting
+		return j.state == active || j.state == waiting || j.state == paused
 	case "Finished":
 		return j.state == completed
 	case "Failed":

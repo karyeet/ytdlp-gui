@@ -50,6 +50,25 @@ func fakeDownloader(mode string) int {
 		return 0
 	}
 	switch mode {
+	case "resume":
+		if !slices.Contains(os.Args, "--continue") || !slices.Contains(os.Args, "--part") {
+			return 3
+		}
+		part := "song.mp4.part"
+		b, err := os.ReadFile(part)
+		if os.IsNotExist(err) {
+			if os.WriteFile(part, []byte("first"), 0600) != nil {
+				return 4
+			}
+			fmt.Println("progress:50%")
+			time.Sleep(45 * time.Second)
+			return 5
+		}
+		if string(b) != "first" || os.WriteFile("song.mp4", append(b, "second"...), 0600) != nil {
+			return 6
+		}
+		emit("file", filepath.Join(work, "song.mp4"))
+		return 0
 	case "execfile":
 		self, err := os.ReadFile(os.Args[0])
 		if err != nil {
@@ -463,7 +482,7 @@ func TestCloseWhileSearching(t *testing.T) {
 	w.closing = true
 	w.jobs[0].cancel()
 	next()
-	if w.jobs[0].state != canceled || w.jobs[1].state != waiting {
+	if w.jobs[0].state != waiting || w.jobs[1].state != waiting {
 		t.Fatal("close advanced the queue")
 	}
 	for _, win := range w.app.Driver().AllWindows() {

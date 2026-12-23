@@ -47,7 +47,7 @@ func (j *item) description() string {
 	if j.meta.Uploader != "" {
 		fields = append(fields, j.meta.Uploader)
 	}
-	if j.state != completed {
+	if j.state != completed || j.status == "File missing or changed" {
 		fields = append(fields, j.status)
 	}
 	return strings.Join(fields, "  ·  ")

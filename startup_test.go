@@ -14,6 +14,10 @@ import (
 )
 
 func TestStartup(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HOME"} {
+		t.Setenv(name, root)
+	}
 	a := test.NewApp()
 	defer a.Quit()
 	a.Preferences().SetString("folder", "relative")

@@ -150,19 +150,28 @@ func (w *window) library() fyne.CanvasObject {
 		switch j.state {
 		case waiting, active:
 			r.action.SetText("Cancel")
+			if j.state == active {
+				r.action.SetText("Pause")
+			}
 			r.action.OnTapped = func() {
 				if j.state == active {
 					j.cancel()
-					j.status = "Canceling…"
+					j.status = "Pausing…"
 				} else if j.state == waiting {
 					j.state, j.status = canceled, "Canceled"
+					w.discard(j)
+					w.saveQueue()
 				}
 				w.refresh()
 			}
-		case failed, canceled:
+		case failed, canceled, paused:
 			r.action.SetText("Retry")
+			if j.state == paused {
+				r.action.SetText("Resume")
+			}
 			r.action.OnTapped = func() {
-				*j = item{download: j.download, title: j.title, state: waiting, status: "Queued"}
+				j.file, j.bytes, j.saved = "", 0, nil
+				j.state, j.status = waiting, "Queued"
 				w.startNext()
 			}
 		case completed:
@@ -194,20 +203,25 @@ func (w *window) library() fyne.CanvasObject {
 }
 
 func (w *window) add(raw string) {
-	link := strings.TrimSpace(raw)
-	if !validLink(link) {
-		dialog.ShowInformation("Invalid link", "Enter a single HTTP or HTTPS link.", w.win)
-		return
+	links := strings.Split(strings.TrimSpace(raw), "\n")
+	for i, link := range links {
+		links[i] = strings.TrimSpace(link)
+		if !validLink(links[i]) {
+			dialog.ShowInformation("Invalid link", "Enter one HTTP or HTTPS link per line.", w.win)
+			return
+		}
 	}
 	if w.closing {
 		return
 	}
-	d := download{link: link, folder: w.folder, media: w.media.Selected, quality: w.quality.Selected, format: w.format.Selected, subtitles: w.subtitleLanguages}
-	w.jobs = append(w.jobs, &item{download: d, state: waiting, title: link, status: "Queued"})
+	for _, link := range links {
+		d := download{link: link, folder: w.folder, media: w.media.Selected, quality: w.quality.Selected, format: w.format.Selected, subtitles: w.subtitleLanguages}
+		w.jobs = append(w.jobs, &item{id: newID(), download: d, state: waiting, title: link, status: "Queued"})
+		w.recordLink(link)
+	}
 	if w.entry.Text == raw {
 		w.entry.SetText("")
 	}
-	w.recordLink(link)
 	w.search.SetText("")
 	if !w.jobs[len(w.jobs)-1].matches(w.filter) {
 		w.showAll()
@@ -222,17 +236,27 @@ func (w *window) add(raw string) {
 
 // The UI owns all queue state. Only the subprocess and stream reader run off-thread.
 func (w *window) startNext() {
-	j := w.jobs.next()
-	if j == nil || w.closing {
-		w.refresh()
-		return
+	for !w.closing {
+		j := w.jobs.next(w.parallel.SelectedIndex() + 1)
+		if j == nil {
+			break
+		}
+		w.start(j)
 	}
+	w.saveQueue()
+	w.refresh()
+}
+
+func (w *window) start(j *item) {
 	ctx, cancel := context.WithCancel(context.Background())
 	j.cancel = cancel
 	j.state, j.status = active, "Starting…"
-	w.refresh()
+	work := ""
+	if w.store != nil {
+		work = w.store.work(j.id)
+	}
 	go func() {
-		err := j.download.run(ctx, func(p progress) {
+		err := j.download.runWithWork(ctx, work, func(p progress) {
 			fyne.Do(func() {
 				j.update(p)
 				if w.search.Text != "" {
@@ -242,13 +266,21 @@ func (w *window) startNext() {
 				}
 			})
 		})
-		fyne.Do(func() {
-			j.finish(err)
-			if w.closing {
-				w.win.Close()
-				return
-			}
-			w.startNext()
-		})
+		fyne.Do(func() { w.finished(j, err) })
 	}()
+}
+
+func (w *window) finished(j *item, err error) {
+	j.finish(err)
+	if w.closing {
+		if j.state == paused {
+			j.state, j.status = waiting, "Queued"
+		}
+		w.saveQueue()
+		if w.jobs.running() == 0 {
+			w.win.Close()
+		}
+		return
+	}
+	w.startNext()
 }
