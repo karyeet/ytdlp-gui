@@ -26,11 +26,15 @@ while IFS= read -r file; do
   cmp "$work/portable/$file" "$app/$file"
 done < <(tar tzf "$out/ytdlp-gui-linux-amd64.tar.gz")
 mkdir -p "$XDG_CONFIG_HOME/fyne/$id" "$XDG_CACHE_HOME/fyne/$id" "$XDG_CACHE_HOME/ytdlp-gui/updates"
+partial="$XDG_CACHE_HOME/ytdlp-gui/partials/0123456789abcdef0123456789abcdef"
+mkdir -p "$XDG_CONFIG_HOME/ytdlp-gui" "$partial"
+touch "$XDG_CONFIG_HOME/ytdlp-gui"/queue.{json,lock} "$partial/movie.mp4.part"
 touch "$XDG_CONFIG_HOME/fyne/$id/preferences.json" "$XDG_CACHE_HOME/fyne/$id/icon.png"
 touch "$XDG_CACHE_HOME/ytdlp-gui/updates/current.json" "$XDG_CACHE_HOME/ytdlp-gui/updates/$(printf '%064d' 1)"
 "$app/uninstall"
 [[ ! -e $HOME/.local && ! -e $XDG_DATA_HOME/applications ]]
 [[ ! -e $app && ! -L $command && ! -L $desktop && ! -e $desktop ]]
+[[ ! -e $XDG_CONFIG_HOME/ytdlp-gui ]]
 [[ ! -e $XDG_CONFIG_HOME/fyne && ! -e $XDG_CACHE_HOME/fyne && ! -e $XDG_CACHE_HOME/ytdlp-gui ]]
 [[ $(cat "$HOME/Downloads/movie.mp4") == keep ]]
 

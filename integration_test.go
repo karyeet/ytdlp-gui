@@ -170,17 +170,30 @@ func silentWAV(t *testing.T) []byte {
 
 func TestSandboxAudio(t *testing.T) {
 	usePackagedTools(t)
-	d := download{"https://example.invalid/source.wav", t.TempDir(), "Audio", "Best", "MP3", ""}
 	embeddedFixture(t, silentWAV(t), "audio/wav", "wav")
-	var j item
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	if err := d.run(ctx, j.update); err != nil {
-		t.Fatal(err)
-	}
-	out, err := os.ReadFile(j.file)
-	if err != nil || filepath.Ext(j.file) != ".mp3" || len(out) < 1000 || !bytes.HasPrefix(out, []byte("ID3")) {
-		t.Fatal("invalid MP3 output", err, len(out))
+	for _, tc := range []struct{ format, ext, codec string }{
+		{"MP3", ".mp3", "mp3"},
+		{"M4A", ".m4a", "aac"},
+		{"Original", ".wav", "pcm_s16le"},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			w, finish := downloadWindow(t)
+			w.media.SetSelected("Audio")
+			w.format.SetSelected(tc.format)
+			submitLink(t, w)
+			finish()
+			j := w.jobs[0]
+			out, err := os.ReadFile(j.file)
+			if err != nil || filepath.Ext(j.file) != tc.ext || len(out) < 128 ||
+				(tc.format == "MP3" && (len(out) < 1000 || !bytes.HasPrefix(out, []byte("ID3")))) ||
+				(tc.format == "Original" && !bytes.Equal(out, silentWAV(t))) {
+				t.Fatal("invalid audio output", err, len(out))
+			}
+			probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+executableSuffix), "-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_name", "-of", "csv=p=0", j.file)
+			if data, err := probe.CombinedOutput(); err != nil || strings.TrimSpace(string(data)) != tc.codec {
+				t.Fatalf("expected %s audio: %s, %v", tc.codec, data, err)
+			}
+		})
 	}
 }
 
@@ -299,12 +312,13 @@ func TestEmbeddedSubtitles(t *testing.T) {
 		t.Run(tc.format+"/"+tc.subs, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
-			d := download{"https://example.invalid/sample", t.TempDir(), "Video", "Best", tc.format, tc.subs}
-			var j item
-			if err := d.run(ctx, j.update); err != nil {
-				t.Fatal(err)
-			}
-			entries, err := os.ReadDir(d.folder)
+			w, finish := downloadWindow(t)
+			w.format.SetSelected(tc.format)
+			selectLanguages(t, w, tc.subs)
+			submitLink(t, w)
+			finish()
+			j := w.jobs[0]
+			entries, err := os.ReadDir(w.folder)
 			if err != nil || len(entries) != 1 || filepath.Ext(j.file) != "."+strings.ToLower(tc.format) {
 				t.Fatal("unexpected output", entries, j.file, err)
 			}

@@ -5,6 +5,15 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      display:
+        description: Run the Linux executable with Debian Xvfb and xdotool inside Docker
+        type: boolean
+        default: false
+      youtube:
+        description: Download the public Big Buck Bunny sample from YouTube on Linux
+        type: boolean
+        default: false
   schedule:
     - cron: '37 7 * * *'
 
@@ -194,7 +203,14 @@ jobs:
         run: mkdir bundle && tar xzf dist/ytdlp-gui-linux-amd64.tar.gz -C bundle
       - name: Verify and exercise the packaged tools
         shell: bash
+        env:
+          LIVE_YOUTUBE: ${{ runner.os == 'Linux' && inputs.youtube && '1' || '0' }}
         run: bash scripts/verify.sh "$PWD/bundle"
+      - name: Drive the packaged Linux desktop offline
+        if: runner.os == 'Linux' && inputs.display
+        run: |
+          docker build --target desktop-test -t ytdlp-desktop-test .
+          docker run --rm --network none -i ytdlp-desktop-test < dist/ytdlp-gui-linux-amd64.tar.gz
       - name: Build and test the per-user Windows installer
         if: runner.os == 'Windows'
         shell: powershell

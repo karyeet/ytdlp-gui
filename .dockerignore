@@ -16,3 +16,4 @@ scripts/*
 !scripts/install-linux.sh
 !scripts/uninstall-linux.sh
 !scripts/test-linux-installer.sh
+!scripts/test-desktop.py

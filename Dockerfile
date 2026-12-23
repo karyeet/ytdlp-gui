@@ -5,6 +5,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 
+# Optional desktop test. Stream the exact CI archive over stdin with no
+# network, host display, Docker socket, or host filesystem mounted.
+FROM toolchain AS desktop-test
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    xvfb xauth xdotool libgl1-mesa-dri && rm -rf /var/lib/apt/lists/*
+COPY scripts/test-desktop.py scripts/
+USER 65534:65534
+CMD ["xvfb-run", "-a", "-s", "-screen 0 1280x800x24 -dpi 96", "python3", "scripts/test-desktop.py", "-"]
+
 FROM toolchain AS dev
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify

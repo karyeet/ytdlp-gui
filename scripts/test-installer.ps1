@@ -55,6 +55,7 @@ if ($product -notmatch '^\{[A-F0-9-]{36}\}$') { throw 'Invalid MSI product ID.' 
 $registration = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\karyeet.ytdlp-gui"
 $settings = Join-Path $env:USERPROFILE 'AppData\Roaming\fyne\com.github.karyeet.ytdlp-gui'
 $icons = Join-Path $env:LOCALAPPDATA 'fyne\com.github.karyeet.ytdlp-gui'
+$queueDir = Join-Path $env:APPDATA 'ytdlp-gui'
 $cache = Join-Path $env:LOCALAPPDATA 'ytdlp-gui'
 $download = Join-Path $env:USERPROFILE 'Downloads\ytgui-test-video.mp4'
 
@@ -153,12 +154,12 @@ function Uninstall-App([bool]$KeepFolder = $false) {
     if (!$KeepFolder -and (Test-Path -LiteralPath $installDir)) { throw 'Install folder still exists.' }
     if ((Get-Content -LiteralPath $download -Raw).Trim() -ne 'keep') { throw 'Uninstall changed a download.' }
     if ($engine.ProductState($product) -eq 5) { throw 'MSI is still registered.' }
-    foreach ($path in @($registration, $menu, $desktop, $settings, $icons, $cache, $program, "$installDir\tools", "$installDir\licenses")) {
+    foreach ($path in @($registration, $menu, $desktop, $settings, $icons, $queueDir, $cache, $program, "$installDir\tools", "$installDir\licenses")) {
         if (Test-Path -LiteralPath $path) { throw "Uninstall left $path" }
     }
 }
 
-foreach ($path in @($registration, $installDir, $menu, $desktop, $settings, $icons, $cache, $download)) {
+foreach ($path in @($registration, $installDir, $menu, $desktop, $settings, $icons, $queueDir, $cache, $download)) {
     if (Test-Path -LiteralPath $path) { throw "Refusing to replace existing $path" }
 }
 [void][IO.Directory]::CreateDirectory((Split-Path -Parent $download))
@@ -202,8 +203,10 @@ Uninstall-App
 Invoke-Msi '/i' @('STARTMENUSHORTCUT=0', 'DESKTOPSHORTCUT=1')
 Assert-Installation -StartMenu $false -DesktopIcon $true
 $staging = Join-Path $cache 'updates\.stage-1234'
-foreach ($dir in @($settings, $icons, $staging)) { [void][IO.Directory]::CreateDirectory($dir) }
-$state = @("$settings\preferences.json", "$icons\icon.png", "$cache\updates\current.json",
+$partial = Join-Path $cache ('partials\' + ('b' * 32))
+foreach ($dir in @($settings, $icons, $queueDir, $partial, $staging)) { [void][IO.Directory]::CreateDirectory($dir) }
+$state = @("$queueDir\queue.json", "$queueDir\queue.lock", "$partial\movie.mp4.part",
+    "$settings\preferences.json", "$icons\icon.png", "$cache\updates\current.json",
     (Join-Path $cache ('updates\' + ('a' * 64) + '.zip')), "$staging\file")
 foreach ($path in $state) { Set-Content -LiteralPath $path -Value 'test' }
 $sentinel = Join-Path $installDir 'unrelated.txt'
