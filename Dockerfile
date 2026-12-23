@@ -29,11 +29,25 @@ ARG VERSION=dev
 ARG REPOSITORY=karyeet/ytdlp-gui
 RUN --mount=type=cache,target=/root/.cache/go-build \
     go test -cover -trimpath -vet=all -mod=readonly ./...
+
+FROM build AS package-linux
 COPY --from=linux /linux /linux
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    bash scripts/package.sh linux-amd64 /linux /out
+
+FROM build AS package-windows
 COPY --from=windows /windows /windows
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    bash scripts/package.sh linux-amd64 /linux /out && \
     bash scripts/package.sh windows-amd64 /windows /out
 
+FROM scratch AS linux-artifacts
+COPY --from=package-linux /out/ytdlp-gui-linux-amd64.tar.gz /
+COPY --from=package-linux /out/ytdlp-gui-tool-sources.tar.gz /
+
+FROM scratch AS windows-artifacts
+COPY --from=package-windows /out/ytdlp-gui-windows-amd64.zip /
+
+# Local builds export the same individual files in a single directory.
 FROM scratch AS artifacts
-COPY --from=build /out/ /
+COPY --from=linux-artifacts / /
+COPY --from=windows-artifacts / /
