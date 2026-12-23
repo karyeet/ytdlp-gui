@@ -145,6 +145,7 @@ func quietButton(text string, icon fyne.Resource, tapped func()) *widget.Button 
 
 func (w *window) close() {
 	if !w.jobs.busy() {
+		w.closing = true
 		w.win.Close()
 		return
 	}
@@ -198,13 +199,7 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.folderButton = folder
 	folder.IconPlacement = widget.ButtonIconTrailingText
 	w.updateFolderLabel()
-	folder.OnTapped = func() {
-		picker := dialog.NewFolderOpen(w.selectFolder, w.win)
-		if location, err := storage.ListerForURI(storage.NewFileURI(w.folder)); err == nil {
-			picker.SetLocation(location)
-		}
-		picker.Show()
-	}
+	folder.OnTapped = w.chooseFolder
 	open := quietButton("", theme.FolderOpenIcon(), func() { w.openFolder(w.folder) })
 	controls := container.NewHBox(paste, layout.NewSpacer(), caption("Download"), w.media, caption("Quality"), w.quality, caption("Format"), w.format, caption("Save to"), folder, layout.NewSpacer(), open)
 	return container.NewPadded(container.NewPadded(controls))
@@ -282,9 +277,7 @@ func (w *window) selectFolder(dir fyne.ListableURI, err error) {
 		dialog.ShowInformation("Invalid folder", "Choose a local folder.", w.win)
 		return
 	}
-	w.folder = path
-	w.app.Preferences().SetString("folder", path)
-	w.updateFolderLabel()
+	w.saveFolder(path)
 }
 
 func (w *window) openFolder(path string) {

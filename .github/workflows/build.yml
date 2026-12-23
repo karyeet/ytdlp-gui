@@ -94,6 +94,10 @@ jobs:
         with:
           name: coverage-${{ runner.os }}
           path: coverage.out
+      - name: Exercise the Windows folder dialog
+        if: runner.os == 'Windows'
+        shell: bash
+        run: CGO_ENABLED=1 go test -tags ci,integration -mod=readonly -count=1 -timeout=90s -run '^TestWindowsFolderPicker$' ./...
       - name: Verify modules and scan for known Go vulnerabilities
         shell: bash
         run: |
