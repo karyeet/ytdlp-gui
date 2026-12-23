@@ -451,7 +451,9 @@ func (w *window) refresh() {
 	w.visible = w.visible[:0]
 	query := strings.ToLower(strings.TrimSpace(w.search.Text))
 	for _, j := range w.jobs {
-		if j.matches(w.filter) && (query == "" || strings.Contains(strings.ToLower(j.title+" "+j.meta.Uploader), query)) {
+		if j.matches(w.filter) && (query == "" ||
+			strings.Contains(strings.ToLower(j.title+" "+j.meta.Uploader), query) ||
+			strings.Contains(strings.ToLower(j.rowTitle()), query)) {
 			w.visible = append(w.visible, j)
 		}
 	}

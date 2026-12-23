@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -54,12 +55,12 @@ func (r *row) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(content)
 }
 
-// Fyne's list stores heights by index, so refit failed rows when their width
+// Fyne's list stores heights by index, so refit wrapped rows when their width
 // or position changes. SetItemHeight must run outside the UpdateItem callback.
 type downloadList struct {
 	widget.List
 	window   *window
-	expanded map[int]bool
+	expanded map[int]float32
 }
 
 func (l *downloadList) Resize(size fyne.Size) {
@@ -70,27 +71,64 @@ func (l *downloadList) Resize(size fyne.Size) {
 	}
 }
 
+// Show the actual name, including any collision suffix, even after a restart.
+// Keep the original media title for search and download details.
+func (j *item) rowTitle() string {
+	if j.state == completed && j.file != "" {
+		return filepath.Base(j.file)
+	}
+	return j.title
+}
+
+func (r *row) setText(j *item) {
+	r.title.Wrapping, r.title.Truncation = fyne.TextWrapOff, fyne.TextTruncateEllipsis
+	r.detail.Wrapping, r.detail.Truncation = fyne.TextWrapOff, fyne.TextTruncateEllipsis
+	r.detail.Importance = widget.LowImportance
+	switch j.state {
+	case completed:
+		r.title.Wrapping, r.title.Truncation = fyne.TextWrapWord, fyne.TextTruncateOff
+	case failed:
+		r.detail.Importance = widget.DangerImportance
+		r.detail.Wrapping, r.detail.Truncation = fyne.TextWrapWord, fyne.TextTruncateOff
+	}
+	r.title.SetText(j.rowTitle())
+	r.detail.SetText(j.description())
+}
+
 func (l *downloadList) fitRows() {
-	var sample *row
+	// The available text width differs between Retry and Open folder.
+	samples := make(map[state]*row)
 	var compact float32
 	for id, j := range l.window.visible {
-		if j.state != failed && !l.expanded[id] {
+		wrap := j.state == failed || j.state == completed
+		if !wrap && l.expanded[id] == 0 {
 			continue
 		}
-		if sample == nil {
-			// Measure with the real thumbnail, padding, caption font and Retry button.
-			sample = newRow().(*row)
-			compact = sample.MinSize().Height
-			sample.action.SetText("Retry")
-			sample.detail.Wrapping = fyne.TextWrapWord
-			sample.detail.Truncation = fyne.TextTruncateOff
-			sample.Resize(fyne.NewSize(l.Size().Width, compact))
+		if compact == 0 {
+			compact = newRow().MinSize().Height
 		}
-		if j.state == failed {
-			sample.detail.SetText(j.description())
-			l.SetItemHeight(id, sample.MinSize().Height)
-			l.expanded[id] = true
-		} else {
+		height := compact
+		if wrap {
+			sample := samples[j.state]
+			if sample == nil {
+				sample = newRow().(*row)
+				if j.state == completed {
+					sample.retry.Hide()
+					sample.action.SetText("")
+					sample.action.SetIcon(theme.FolderOpenIcon())
+				} else {
+					sample.action.SetText("Retry")
+				}
+				sample.Resize(fyne.NewSize(l.Size().Width, compact))
+				samples[j.state] = sample
+			}
+			sample.setText(j)
+			height = sample.MinSize().Height
+		}
+		if height > compact && height != l.expanded[id] {
+			l.SetItemHeight(id, height)
+			l.expanded[id] = height
+		} else if height <= compact && l.expanded[id] != 0 {
 			l.SetItemHeight(id, compact)
 			delete(l.expanded, id)
 		}
@@ -104,7 +142,7 @@ func (w *window) library() fyne.CanvasObject {
 	image.FillMode = canvas.ImageFillContain
 	image.SetMinSize(fyne.NewSize(48, 48))
 	placeholder := container.NewCenter(container.NewVBox(image, w.empty, hint))
-	w.list = &downloadList{window: w, expanded: make(map[int]bool)}
+	w.list = &downloadList{window: w, expanded: make(map[int]float32)}
 	w.list.ExtendBaseWidget(w.list)
 	w.list.Length = func() int { return len(w.visible) }
 	w.list.CreateItem = newRow
@@ -130,18 +168,9 @@ func (w *window) library() fyne.CanvasObject {
 			r.cover.Hide()
 			r.icon.Show()
 		}
-		r.title.SetText(j.title)
-		wasWrapped := r.detail.Wrapping != fyne.TextWrapOff
-		r.detail.Importance = widget.LowImportance
-		r.detail.Wrapping = fyne.TextWrapOff
-		r.detail.Truncation = fyne.TextTruncateEllipsis
-		if j.state == failed {
-			r.detail.Importance = widget.DangerImportance
-			r.detail.Wrapping = fyne.TextWrapWord
-			r.detail.Truncation = fyne.TextTruncateOff
-		}
-
-		r.detail.SetText(j.description())
+		wasWrapped := r.title.Wrapping != fyne.TextWrapOff || r.detail.Wrapping != fyne.TextWrapOff
+		r.setText(j)
+		r.title.Refresh()
 		r.detail.Refresh()
 		// A list row can be rebound to a different item on every refresh.
 		r.retry.OnChanged = nil
@@ -201,7 +230,7 @@ func (w *window) library() fyne.CanvasObject {
 			r.action.SetIcon(theme.FolderOpenIcon())
 			r.action.OnTapped = func() { w.openFolder(j.folder) }
 		}
-		if j.state == failed || wasWrapped {
+		if j.state == failed || j.state == completed || wasWrapped {
 			r.Refresh()
 		}
 	}

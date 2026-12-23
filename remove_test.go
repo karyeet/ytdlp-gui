@@ -3,8 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -12,12 +14,17 @@ import (
 
 func savedDownload(t *testing.T) *item {
 	t.Helper()
+	return savedDownloadIn(t, t.TempDir())
+}
+
+func savedDownloadIn(t *testing.T, folder string) *item {
+	t.Helper()
 	work := t.TempDir()
 	src := filepath.Join(work, "concert.mp4")
 	if err := os.WriteFile(src, []byte("video"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	j := &item{download: download{folder: t.TempDir(), media: "Video"}, state: completed}
+	j := &item{download: download{folder: folder, media: "Video"}, state: completed}
 	result, err := publishMedia(work, j.folder, src)
 	if err != nil {
 		t.Fatal(err)
@@ -208,4 +215,124 @@ func TestClearFinishedPreservesFiles(t *testing.T) {
 		t.Fatal("completed row still present")
 	}
 	checkFile(t, j.file, "video")
+}
+
+// Exercise the real list buttons and dialog, with distinguishable files side by
+// side. The same media title can be shared by every row.
+func TestDeleteNumberedDownload(t *testing.T) {
+	for _, mode := range []string{"live", "restored", "portable"} {
+		t.Run(mode, func(t *testing.T) {
+			w := desktop(t)
+			root := t.TempDir()
+			if mode == "portable" {
+				old := portableRoot
+				portableRoot = root
+				t.Cleanup(func() { portableRoot = old })
+			}
+			w.store = openTestQueue(t, root)
+			title := "Concert"
+			if mode == "portable" {
+				title = strings.Repeat("Concert_", 16)
+			}
+			stem := title + " [42]"
+			work := t.TempDir()
+			src := filepath.Join(work, stem+".mp4")
+			for _, content := range []string{"original", "first copy", "second copy"} {
+				if err := os.WriteFile(src, []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+				p, err := publishMedia(work, root, src)
+				if err != nil {
+					t.Fatal(err)
+				}
+				j := &item{id: newID(), state: completed, title: title,
+					download: download{"https://example.org/watch", root, "Video", "Best", "MP4", ""}}
+				j.update(p)
+				w.jobs = append(w.jobs, j)
+			}
+			w.saveQueue()
+			if mode != "live" {
+				w.jobs = nil
+				w.restoreQueue()
+			}
+			if len(w.jobs) != 3 {
+				t.Fatal("missing downloads")
+			}
+			rows := make(map[int]*row)
+			update := w.list.UpdateItem
+			w.list.UpdateItem = func(id int, obj fyne.CanvasObject) {
+				update(id, obj)
+				rows[id] = obj.(*row)
+			}
+			w.filter, w.reverse = "Finished", true
+			w.refresh()
+			for index, name := range []string{stem + "-2.mp4", stem + "-1.mp4", stem + ".mp4"} {
+				if w.visible[index].file != filepath.Join(root, name) {
+					t.Fatalf("wrong path at index %d: %s", index, w.visible[index].file)
+				}
+				if rows[index].Size().Height < rows[index].MinSize().Height {
+					t.Errorf("clipped filename at row %d", index)
+				}
+				if rows[index].title.Text != name {
+					t.Errorf("row %d displays %q, want saved name %q", index, rows[index].title.Text, name)
+				}
+			}
+			if !strings.Contains(test.RenderToMarkup(w.win.Canvas()), "-1.mp4") {
+				t.Error("numbered filename is indistinguishable from original")
+			}
+			w.search.SetText("-1.mp4")
+			if len(w.visible) != 1 || w.visible[0] != w.jobs[1] {
+				t.Fatal("cannot locate exact copy by filename")
+			}
+			target := stem + "-1.mp4"
+			test.Tap(rows[0].remove)
+			choice := removalChoice(w)
+			if choice == nil || choice.Checked {
+				t.Fatal("expected opt-in file deletion")
+			}
+			found := false
+			for _, obj := range test.LaidOutObjects(w.win.Canvas().Overlays().Top()) {
+				if label, ok := obj.(*widget.Label); ok && label.Text == target && label.Visible() && label.Size().Height >= label.MinSize().Height {
+					found = true
+				}
+			}
+			if !found {
+				t.Error("confirmation lacks a separate, visible filename")
+			}
+			test.Tap(choice)
+			// Rebind the visible row before the dialog callback runs.
+			w.search.SetText("")
+			w.reverse = false
+			w.refresh()
+			test.Tap(button(t, w.win.Canvas().Overlays().Top(), "Delete file"))
+			checkFile(t, filepath.Join(root, stem+".mp4"), "original")
+			checkFile(t, filepath.Join(root, stem+"-2.mp4"), "second copy")
+			if _, err := os.Stat(filepath.Join(root, target)); !os.IsNotExist(err) {
+				t.Fatal("numbered file was not deleted", err)
+			}
+			jobs, _, err := w.store.load()
+			if err != nil || len(jobs) != 2 || jobs[0].file != filepath.Join(root, stem+".mp4") ||
+				jobs[1].file != filepath.Join(root, stem+"-2.mp4") {
+				t.Fatal("incorrect saved queue after deletion", err)
+			}
+		})
+	}
+}
+
+func TestDeleteConfirmationCannotChangeTarget(t *testing.T) {
+	w := desktop(t)
+	other := savedDownload(t)
+	j := savedDownloadIn(t, other.folder)
+	numbered := filepath.Join(other.folder, "concert-1.mp4")
+	w.jobs = queue{j}
+	w.refresh()
+	w.confirmRemove(j)
+	test.Tap(removalChoice(w))
+	j.file, j.saved = other.file, other.saved
+	test.Tap(button(t, w.win.Canvas().Overlays().Top(), "Delete file"))
+	checkFile(t, other.file, "video")
+	checkFile(t, numbered, "video")
+	if len(w.jobs) != 1 || w.win.Canvas().Overlays().Top() == nil {
+		t.Fatal("must abort and warn if the deletion target changed")
+	}
 }

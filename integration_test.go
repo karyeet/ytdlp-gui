@@ -113,23 +113,34 @@ func TestLocalDownload(t *testing.T) {
 	if err != nil || !bytes.Equal(data, payload) {
 		t.Fatalf("downloaded bytes differ: %v", err)
 	}
+	// Download the same media again with the packaged tools. Exercise HTTP
+	// resume on Linux and the embedded fixture in the Windows sandbox.
+	copyJob := item{download: d, state: completed}
+	work := ""
 	if runtime.GOOS == "linux" {
-		work := filepath.Join(t.TempDir(), "job")
+		work = filepath.Join(t.TempDir(), "job")
 		if err := prepareWork(work); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(work, filepath.Base(file)+".part"), payload[:16384], 0600); err != nil {
 			t.Fatal(err)
 		}
-		var result item
-		if err := d.runWithWork(ctx, work, result.update); err != nil {
-			t.Fatal(err)
-		}
-		data, err = os.ReadFile(result.file)
-		if err != nil || !bytes.Equal(data, payload) || !resumed.Load() || file == result.file {
-			t.Fatal("missing HTTP range resume or incorrect file")
-		}
 	}
+	if err := d.runWithWork(ctx, work, copyJob.update); err != nil {
+		t.Fatal(err)
+	}
+	numbered := strings.TrimSuffix(file, ".mp4") + "-1.mp4"
+	if copyJob.file != numbered || (work != "" && !resumed.Load()) {
+		t.Fatal("missing HTTP range resume or incorrect file", copyJob.file)
+	}
+	checkFile(t, numbered, string(payload))
+	if err := copyJob.deleteFile(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(numbered); !os.IsNotExist(err) {
+		t.Fatal("numbered download still present", err)
+	}
+	checkFile(t, file, string(payload))
 }
 
 func silentWAV(t *testing.T) []byte {

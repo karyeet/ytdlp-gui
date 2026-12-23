@@ -104,6 +104,23 @@ func TestParallelLimit(t *testing.T) {
 		}
 		checkFile(t, j.file, "bytes")
 	}
+
+	// Completion order is nondeterministic. Select by the saved name, never
+	// by the position in which the worker started.
+	w.search.SetText("song-12.mp4")
+	if len(w.visible) != 1 || w.visible[0].file != filepath.Join(w.folder, "song-12.mp4") {
+		t.Fatal("could not isolate the numbered download")
+	}
+	test.Tap(button(t, w.list, theme.DeleteIcon().Name()))
+	test.Tap(removalChoice(w))
+	test.Tap(button(t, w.win.Canvas().Overlays().Top(), "Delete file"))
+	if _, err := os.Stat(filepath.Join(w.folder, "song-12.mp4")); !os.IsNotExist(err) || len(w.jobs) != 19 {
+		t.Fatal("did not remove the selected parallel download", err)
+	}
+	checkFile(t, filepath.Join(w.folder, "song.mp4"), "bytes")
+	for _, j := range w.jobs {
+		checkFile(t, j.file, "bytes")
+	}
 }
 
 func TestCloseAllWorkers(t *testing.T) {

@@ -40,11 +40,16 @@ func (j *item) deleteFile() error {
 }
 
 func (w *window) confirmRemove(j *item) {
-	text := j.title
+	target := *j
+	text := target.title
+	name := widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	name.Wrapping = fyne.TextWrapWord
 	erase := widget.NewCheck("Also permanently delete this file", nil)
-	if j.canDeleteFile() {
-		text = j.file
+	if target.canDeleteFile() {
+		name.SetText(filepath.Base(target.file))
+		text = target.folder
 	} else {
+		name.Hide()
 		erase.Hide()
 	}
 	label := widget.NewLabel(text)
@@ -52,7 +57,7 @@ func (w *window) confirmRemove(j *item) {
 	scroll := container.NewVScroll(label)
 	scroll.SetMinSize(fyne.NewSize(400, 70))
 	d := dialog.NewCustomConfirm("Remove download?", "Remove from queue", "Cancel",
-		container.NewVBox(scroll, erase), func(ok bool) {
+		container.NewVBox(name, scroll, erase), func(ok bool) {
 			idx := slices.Index(w.jobs, j)
 			if !ok || idx < 0 {
 				return
@@ -63,7 +68,12 @@ func (w *window) confirmRemove(j *item) {
 				return
 			}
 			if erase.Checked {
-				if err := j.deleteFile(); err != nil {
+				// The dialog authorizes only the path and file shown when it opened.
+				if !j.canDeleteFile() || j.file != target.file || !os.SameFile(j.saved, target.saved) {
+					dialog.ShowError(errors.New("The selected download changed. No file was deleted."), w.win)
+					return
+				}
+				if err := target.deleteFile(); err != nil {
 					dialog.ShowError(err, w.win)
 					return
 				}
