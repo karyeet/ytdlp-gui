@@ -30,7 +30,10 @@ func TestMain(m *testing.M) {
 
 func fakeDownloader(mode string) int {
 	emit := func(key, path string) { value, _ := json.Marshal(path); fmt.Printf("%s:%s\n", key, value) }
-	work := os.Args[slices.Index(os.Args, "--paths")+1]
+	if os.Args[slices.Index(os.Args, "--paths")+1] != "." {
+		return 8
+	}
+	work, _ := os.Getwd()
 	save := func() int {
 		name := "song.webm"
 		if mode == "track" {
@@ -124,7 +127,7 @@ func fakeDownloader(mode string) int {
 			if !strings.HasPrefix(arg, "thumbnail:") {
 				continue
 			}
-			path := filepath.Join(filepath.Dir(strings.TrimPrefix(arg, "thumbnail:")), "cover.png")
+			path := filepath.Join(work, "cover.png")
 			if !writeCover(path) {
 				return 2
 			}
@@ -142,6 +145,9 @@ func fakeDownloader(mode string) int {
 			if !writeCover(path) {
 				return 2
 			}
+		}
+		if inside(work, path) {
+			path = filepath.Base(path)
 		}
 		emit("cover", path)
 		fmt.Println("progress:12%")

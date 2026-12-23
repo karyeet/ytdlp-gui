@@ -93,7 +93,7 @@ func (d download) arguments(ffmpeg string) ([]string, error) {
 		"--print", "before_dl:meta:%(.{duration_string,height,fps,uploader})j",
 		"--print", "after_move:file:%(filepath)j",
 		"--progress-template", "download:progress:%(progress._percent_str)s | %(progress._speed_str)s | ETA %(progress._eta_str)s",
-		"--paths", d.folder, "--output", "%(title).160B [%(id)s].%(ext)s",
+		"--paths", ".", "--output", "%(title).160B [%(id)s].%(ext)s",
 	}
 	if ffmpeg != "" {
 		args = append(args, "--ffmpeg-location", ffmpeg)
@@ -202,7 +202,11 @@ func (d diagnostics) message() string {
 // The downloader and every child get a small, explicit environment. In
 // particular, never forward credentials, proxy URLs or runtime search paths.
 var toolEnvironment = cleanEnvironment
-var downloaderCommand = exec.CommandContext
+var downloaderCommand = func(ctx context.Context, work, path string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Dir = work
+	return cmd
+}
 
 func cleanEnvironment(bin, work string) []string {
 	env := []string{"PATH=" + bin, "HOME=" + work, "TEMP=" + work, "TMP=" + work, "TMPDIR=" + work,
@@ -245,10 +249,9 @@ func (d download) runIn(ctx context.Context, tools toolset, base string, report 
 	if err != nil {
 		return err
 	}
-	args = append([]string{"--write-thumbnail", "--print", "before_dl:cover:%(thumbnails.-1.filepath)j", "--output", "thumbnail:" + filepath.Join(work, "cover.%(ext)s"),
+	args = append([]string{"--write-thumbnail", "--print", "before_dl:cover:%(thumbnails.-1.filepath)j", "--output", "thumbnail:cover.%(ext)s",
 		"--no-cache-dir", "--no-remote-components", "--no-js-runtimes", "--js-runtimes", "deno:" + tools.deno}, args...)
-	cmd := downloaderCommand(ctx, tools.ytdlp, args...)
-	cmd.Dir = work
+	cmd := downloaderCommand(ctx, work, tools.ytdlp, args...)
 	cmd.Env = toolEnvironment(filepath.Dir(tools.deno), work)
 	return d.runCommand(ctx, cmd, work, report)
 }
@@ -319,11 +322,14 @@ func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, dir string, rep
 			result = p.file
 			p.file, p.title = "", ""
 		}
+		if filepath.IsLocal(p.coverPath) {
+			p.coverPath = filepath.Join(dir, p.coverPath)
+		}
 		if p.coverPath != "" && outputPath(dir, p.coverPath) {
 			p.cover = decodeCover(p.coverPath)
 			haveCover = p.cover != nil
 		}
-		if !haveCover && (files != 0 || p.meta != (metadata{})) {
+		if !haveCover && (p.coverPath != "" || files != 0 || p.meta != (metadata{})) {
 			p.cover = loadCover(dir)
 			haveCover = p.cover != nil
 		}

@@ -17,7 +17,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"testing"
 	"time"
 )
@@ -211,12 +210,11 @@ func embeddedFixture(t *testing.T, data []byte, kind, ext string) {
 	}
 	old := downloaderCommand
 	t.Cleanup(func() { downloaderCommand = old })
-	downloaderCommand = func(ctx context.Context, path string, args ...string) *exec.Cmd {
-		work := args[slices.Index(args, "--paths")+1]
+	downloaderCommand = func(ctx context.Context, work, path string, args ...string) *exec.Cmd {
 		input := filepath.Join(work, "fixture.info.json")
 		if err := os.WriteFile(input, raw, 0600); err != nil {
 			t.Fatal(err)
 		}
-		return exec.CommandContext(ctx, path, append(args[:len(args)-2], "--load-info-json", input)...)
+		return old(ctx, work, path, append(args[:len(args)-2], "--load-info-json", input)...)
 	}
 }

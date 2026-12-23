@@ -24,7 +24,7 @@ func TestArguments(t *testing.T) {
 	d := download{"https://example.org/?a=1&b=2", filepath.Join(t.TempDir(), "my folder"), "Video", "1080p", "Auto"}
 	args, err := d.arguments("")
 	if err != nil || !slices.Contains(args, "b[height<=1080]") ||
-		!slices.Contains(args, d.folder) || !slices.Equal(args[len(args)-2:], []string{"--", d.link}) {
+		slices.Contains(args, d.folder) || args[slices.Index(args, "--paths")+1] != "." || !slices.Equal(args[len(args)-2:], []string{"--", d.link}) {
 		t.Fatalf("unexpected args %v, error %v", args, err)
 	}
 	d.format = "MP4"
