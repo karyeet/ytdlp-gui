@@ -70,6 +70,7 @@ func (s *queueStore) work(id string) string {
 }
 
 func (w *window) discard(j *item) {
+	j.stopRetry()
 	if w.store != nil && jobID.MatchString(j.id) {
 		if err := os.RemoveAll(w.store.work(j.id)); err != nil {
 			dialog.ShowError(err, w.win)
@@ -82,6 +83,9 @@ type savedQueue struct {
 	Jobs  []savedItem
 }
 type savedItem struct {
+	Retry                                               bool
+	Attempts                                            int
+	RetryAt                                             int64
 	ID, Link, Folder, Media, Quality, Format, Subtitles string
 	State                                               state
 	Title, Status, File, Identity                       string
@@ -121,6 +125,7 @@ func (w *window) saveQueue() {
 			j.thumbnail = buf.Bytes()
 		}
 		q.Jobs = append(q.Jobs, savedItem{
+			Retry: j.retry, Attempts: j.attempts, RetryAt: j.retryAt,
 			ID: j.id, Link: j.link, Folder: storedPath(j.folder), Media: j.media, Quality: j.quality, Format: j.format, Subtitles: j.subtitles,
 			State: j.state, Title: j.title, Status: j.status, File: storedPath(j.file), Identity: j.identity, Bytes: j.bytes, Meta: j.meta, Thumbnail: j.thumbnail,
 		})
@@ -149,12 +154,13 @@ func (s *queueStore) load() (queue, int, error) {
 	for _, v := range q.Jobs {
 		v.Folder, v.File = restorePath(v.Folder), restorePath(v.File)
 		d := download{v.Link, v.Folder, v.Media, v.Quality, v.Format, v.Subtitles}
-		if _, err := d.arguments("ffmpeg"); err != nil || !jobID.MatchString(v.ID) || seen[v.ID] || v.State < waiting || v.State > paused ||
+		if _, err := d.arguments("ffmpeg"); err != nil || !jobID.MatchString(v.ID) || seen[v.ID] || v.State < waiting || v.State > retrying || v.Attempts < 0 || v.Attempts > maxRetries ||
+			(v.State == retrying && (!v.Retry || v.Attempts == 0 || v.RetryAt <= 0)) ||
 			(v.State == completed && !outputPath(d.folder, v.File)) {
 			return nil, 0, invalid
 		}
 		seen[v.ID] = true
-		j := &item{id: v.ID, download: d, state: v.State, title: displayText(v.Title), status: displayText(v.Status), meta: v.Meta, thumbnail: v.Thumbnail}
+		j := &item{retry: v.Retry, attempts: v.Attempts, retryAt: v.RetryAt, id: v.ID, download: d, state: v.State, title: displayText(v.Title), status: displayText(v.Status), meta: v.Meta, thumbnail: v.Thumbnail}
 		if len(v.Thumbnail) > 0 {
 			cfg, err := jpeg.DecodeConfig(bytes.NewReader(v.Thumbnail))
 			if err == nil && cfg.Width <= 192 && cfg.Height <= 108 {
@@ -191,7 +197,7 @@ func (w *window) restoreQueue() {
 		dialog.ShowConfirm("Resume downloads?", "Continue the unfinished queue? Sources without resume support will restart from the beginning.", func(ok bool) {
 			if !ok {
 				for _, j := range w.jobs {
-					if j.state == waiting {
+					if j.state == waiting || j.state == retrying {
 						j.state, j.status = paused, "Paused"
 					}
 				}

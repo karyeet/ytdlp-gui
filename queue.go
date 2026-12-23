@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"os"
+	"time"
 )
 
 type state int
@@ -16,9 +17,14 @@ const (
 	canceled
 	failed
 	paused
+	retrying
 )
 
 type item struct {
+	retry     bool
+	attempts  int
+	retryAt   int64
+	timer     *time.Timer
 	id        string
 	thumbnail []byte
 	identity  string
@@ -91,7 +97,7 @@ func (q queue) next(limit int) *item {
 
 func (q queue) busy() bool {
 	for _, i := range q {
-		if i.state == active || i.state == waiting {
+		if i.state == active || i.state == waiting || i.state == retrying {
 			return true
 		}
 	}

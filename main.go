@@ -74,6 +74,7 @@ func (t greenTheme) Size(name fyne.ThemeSizeName) float32 {
 }
 
 type window struct {
+	retryDefault                      *widget.Check
 	store                             *queueStore
 	parallel                          *parallelEntry
 	app                               fyne.App
@@ -180,6 +181,7 @@ func (w *window) close() {
 		}
 		w.closing = true
 		for _, j := range w.jobs {
+			j.stopRetry()
 			if j.state == active {
 				j.cancel()
 			}
@@ -410,6 +412,9 @@ func (w *window) filters() fyne.CanvasObject {
 		}
 		w.refresh()
 	}
+	w.retryDefault = widget.NewCheck("Retry on error", nil)
+	w.retryDefault.SetChecked(w.app.Preferences().Bool("retry"))
+	w.retryDefault.OnChanged = func(checked bool) { w.app.Preferences().SetBool("retry", checked) }
 	w.parallel = newParallelEntry(w.startNext)
 	limitBox := container.NewGridWrap(fyne.NewSize(62, w.parallel.MinSize().Height), w.parallel)
 	clear := quietButton("Clear finished", nil, func() {
@@ -423,7 +428,8 @@ func (w *window) filters() fyne.CanvasObject {
 		w.saveQueue()
 		w.refresh()
 	})
-	return container.NewPadded(container.NewVBox(container.NewHBox(tabs, layout.NewSpacer(), caption("Parallel downloads"), limitBox, w.count, search, order, clear), w.search))
+	options := container.NewHBox(caption("Parallel downloads"), limitBox, w.retryDefault, layout.NewSpacer(), w.count, search, order, clear)
+	return container.NewPadded(container.NewVBox(options, w.search, tabs))
 }
 
 func (j *item) matches(filter string) bool {
@@ -431,7 +437,7 @@ func (j *item) matches(filter string) bool {
 	case "All":
 		return true
 	case "In progress":
-		return j.state == active || j.state == waiting || j.state == paused
+		return j.state == active || j.state == waiting || j.state == paused || j.state == retrying
 	case "Finished":
 		return j.state == completed
 	case "Failed":

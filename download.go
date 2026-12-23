@@ -402,9 +402,9 @@ func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, dir string, rep
 	case readErr != nil:
 		return readErr
 	case err != nil && failure != "":
-		return errors.New(failure)
+		return downloadFailure(failure)
 	case err != nil:
-		return fmt.Errorf("yt-dlp: %w", err)
+		return downloadFailure("yt-dlp: " + err.Error())
 	case files != 1:
 		return errors.New("Expected one completed download.")
 	case d.media == "Video" && !strings.EqualFold(filepath.Ext(result), "."+d.format):

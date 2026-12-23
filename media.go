@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -23,6 +24,9 @@ type metadata struct {
 
 func (j *item) description() string {
 	fields := []string{}
+	if j.state == retrying {
+		fields = append(fields, fmt.Sprintf("Retry %d/%d at %s", j.attempts, maxRetries, time.UnixMilli(j.retryAt).Format("15:04:05")))
+	}
 	if j.meta.Duration != "" {
 		fields = append(fields, j.meta.Duration)
 	}

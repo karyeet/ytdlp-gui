@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"strings"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -16,6 +17,7 @@ import (
 var playIndicator = fyne.NewStaticResource("play.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><path d="M5 2 L18 10 L5 18 Z" stroke="#444" stroke-width="0.8" fill="#fff"/></svg>`))
 
 type row struct {
+	retry *widget.Check
 	widget.BaseWidget
 	icon           *widget.Icon
 	cover          *canvas.Image
@@ -25,6 +27,7 @@ type row struct {
 
 func newRow() fyne.CanvasObject {
 	r := &row{
+		retry:  widget.NewCheck("Auto-retry", nil),
 		icon:   widget.NewIcon(theme.MediaVideoIcon()),
 		title:  widget.NewLabel(""),
 		cover:  canvas.NewImageFromImage(nil),
@@ -47,7 +50,7 @@ func (r *row) CreateRenderer() fyne.WidgetRenderer {
 	tile.CornerRadius = 2
 	art := container.NewGridWrap(fyne.NewSize(72, 40.5), container.NewStack(tile, r.cover, container.NewCenter(r.icon)))
 	content := container.NewPadded(container.NewBorder(nil, nil, container.NewCenter(art),
-		container.NewCenter(container.NewHBox(r.action, r.remove)), container.New(layout.NewCustomPaddedVBoxLayout(-8), r.title, r.detail)))
+		container.NewCenter(container.NewHBox(r.retry, r.action, r.remove)), container.New(layout.NewCustomPaddedVBoxLayout(-8), r.title, r.detail)))
 	return widget.NewSimpleRenderer(content)
 }
 
@@ -140,6 +143,23 @@ func (w *window) library() fyne.CanvasObject {
 
 		r.detail.SetText(j.description())
 		r.detail.Refresh()
+		// A list row can be rebound to a different item on every refresh.
+		r.retry.OnChanged = nil
+		r.retry.SetChecked(j.retry)
+		if j.state == completed {
+			r.retry.Hide()
+		} else {
+			r.retry.Show()
+		}
+		r.retry.OnChanged = func(checked bool) {
+			j.retry = checked
+			if !checked && j.state == retrying {
+				j.stopRetry()
+				j.state, j.retryAt = failed, 0
+				w.refresh()
+			}
+			w.saveQueue()
+		}
 		r.remove.OnTapped = func() { w.confirmRemove(j) }
 		if j.state == active {
 			r.remove.Disable()
@@ -164,12 +184,14 @@ func (w *window) library() fyne.CanvasObject {
 				}
 				w.refresh()
 			}
-		case failed, canceled, paused:
+		case failed, canceled, paused, retrying:
 			r.action.SetText("Retry")
 			if j.state == paused {
 				r.action.SetText("Resume")
 			}
 			r.action.OnTapped = func() {
+				j.stopRetry()
+				j.attempts, j.retryAt = 0, 0
 				j.file, j.bytes, j.saved = "", 0, nil
 				j.state, j.status = waiting, "Queued"
 				w.startNext()
@@ -216,7 +238,7 @@ func (w *window) add(raw string) {
 	}
 	for _, link := range links {
 		d := download{link: link, folder: w.folder, media: w.media.Selected, quality: w.quality.Selected, format: w.format.Selected, subtitles: w.subtitleLanguages}
-		w.jobs = append(w.jobs, &item{id: newID(), download: d, state: waiting, title: link, status: "Queued"})
+		w.jobs = append(w.jobs, &item{retry: w.retryDefault.Checked, id: newID(), download: d, state: waiting, title: link, status: "Queued"})
 		w.recordLink(link)
 	}
 	if w.entry.Text == raw {
@@ -236,6 +258,11 @@ func (w *window) add(raw string) {
 
 // The UI owns all queue state. Only the subprocess and stream reader run off-thread.
 func (w *window) startNext() {
+	for _, j := range w.jobs {
+		if !w.closing && j.state == retrying && j.timer == nil {
+			w.armRetry(j)
+		}
+	}
 	for !w.closing {
 		j := w.jobs.next(w.parallel.limit)
 		if j == nil {
@@ -281,6 +308,9 @@ func (w *window) finished(j *item, err error) {
 			w.win.Close()
 		}
 		return
+	}
+	if _, ok := err.(downloadFailure); ok {
+		j.scheduleRetry(time.Now())
 	}
 	w.startNext()
 }
