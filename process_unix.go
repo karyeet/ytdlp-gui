@@ -10,6 +10,7 @@ import (
 )
 
 const executableSuffix = ""
+const downloaderSuffix = ""
 
 func configureProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

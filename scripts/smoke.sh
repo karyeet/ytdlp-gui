@@ -7,7 +7,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 "$tools/deno$ext" eval 'if (6 * 7 !== 42) Deno.exit(1)'
-"$tools/yt-dlp$ext" --ignore-config --no-plugin-dirs --version
+if [[ -z "$ext" ]]; then "$tools/yt-dlp" --ignore-config --no-plugin-dirs --version; fi
 python=python3
 if [[ "$ext" == .exe ]]; then python=python; fi
 "$python" - <<'PY'

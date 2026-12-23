@@ -29,7 +29,7 @@ func TestStarterSignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	hash, stamp := (signedList{sums, signature}).verify(releaseKey(), assetName())
-	if stamp != starterTime || !matches(filepath.Join(root, "tools", "yt-dlp"+executableSuffix), hash) {
+	if stamp != starterTime || !matches(filepath.Join(root, "tools", "yt-dlp"+downloaderSuffix), hash) {
 		t.Fatal("starter mismatch", stamp, hash)
 	}
 }

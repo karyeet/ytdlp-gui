@@ -15,13 +15,14 @@ case "$target" in
   macos-*) test "$target" = "macos-$(go env GOARCH)" ;;
   *) exit 1 ;;
 esac
-hashes=$(cd "$bundle/tools" && shasum -a 256 "yt-dlp$ext" "deno$ext" "ffmpeg$ext" "ffprobe$ext" | cut -d' ' -f1 | paste -sd, -)
+dl=yt-dlp; if [[ -n "$ext" ]]; then dl=yt-dlp.zip; fi
+hashes=$(cd "$bundle/tools" && shasum -a 256 "$dl" "deno$ext" "ffmpeg$ext" "ffprobe$ext" | cut -d' ' -f1 | paste -sd, -)
 CGO_ENABLED=1 go build -trimpath -mod=readonly -ldflags "$flags -X main.packagedHashes=$hashes" -o "$bundle/ytdlp-gui$ext" .
 mkdir -p "$out"
 cp scripts/NOTICE.txt "$bundle/"
 cd "$bundle"
 files=("ytdlp-gui$ext" NOTICE.txt SHA2-256SUMS SHA2-256SUMS.sig
-       "tools/yt-dlp$ext" "tools/deno$ext" "tools/ffmpeg$ext" "tools/ffprobe$ext"
+       "tools/$dl" "tools/deno$ext" "tools/ffmpeg$ext" "tools/ffprobe$ext"
        licenses/{Deno,FFmpeg,LAME,LAME-notice,yt-dlp,yt-dlp-GPLv3}.txt)
 for file in "${files[@]}"; do
   [[ -f "$file" && ! -L "$file" ]] || exit 1

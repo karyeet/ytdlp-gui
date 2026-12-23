@@ -1,10 +1,12 @@
 package main
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +36,7 @@ func platformEnvironment(env []string) []string {
 }
 
 const executableSuffix = ".exe"
+const downloaderSuffix = ".zip"
 
 // Stage only verified executables. Never change permissions on the user's
 // installation, signed update cache, or selected download folder.
@@ -43,6 +46,12 @@ func stageTools(t toolset, base string) (toolset, error) {
 		return t, err
 	}
 	files := map[string]string{"yt-dlp.exe": t.ytdlp}
+	if strings.HasSuffix(t.ytdlp, downloaderSuffix) {
+		if err := unpackDownloader(t.ytdlp, bin); err != nil {
+			return t, err
+		}
+		delete(files, "yt-dlp.exe")
+	}
 	if t.ffmpeg != "" {
 		files["deno.exe"] = t.deno
 		files["ffmpeg.exe"] = t.ffmpeg
@@ -60,6 +69,35 @@ func stageTools(t toolset, base string) (toolset, error) {
 	return out, nil
 }
 
+// Use the official one-directory distribution: the self-extracting
+// executable cannot reliably load its private Python DLLs in AppContainer.
+func unpackDownloader(path, bin string) error {
+	archive, err := zip.OpenReader(path)
+	if err != nil {
+		return err
+	}
+	defer archive.Close()
+	remaining := uint64(256 << 20)
+	found := false
+	for _, entry := range archive.File {
+		name := strings.TrimSuffix(entry.Name, "/")
+		if name == "yt-dlp.exe" && entry.Mode().IsRegular() {
+			found = true
+		} else if (name != "_internal" && !strings.HasPrefix(name, "_internal/")) ||
+			(!entry.Mode().IsRegular() && !entry.FileInfo().IsDir()) ||
+			!fs.ValidPath(name) || !filepath.IsLocal(name) || strings.ContainsAny(name, ":\\") || strings.TrimRight(name, ". ") != name {
+			return errors.New("Unsafe downloader archive entry.")
+		}
+		if entry.UncompressedSize64 > remaining {
+			return errors.New("Downloader archive too large.")
+		}
+		remaining -= entry.UncompressedSize64
+	}
+	if !found {
+		return errors.New("Missing downloader executable.")
+	}
+	return os.CopyFS(bin, archive)
+}
 func copyTool(path, dest string) error {
 	src, err := os.Open(path)
 	if err != nil {

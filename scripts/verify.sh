@@ -9,7 +9,8 @@ export BUNDLE="$root"
 if [[ -n "$ext" ]]; then export BUNDLE="$(cygpath -w "$root")"; fi
 export BUNDLE_HASHES
 BUNDLE_HASHES=$(cd "$root/tools" && for name in yt-dlp deno ffmpeg ffprobe; do
-  if command -v sha256sum >/dev/null; then sha256sum "$name$ext"; else shasum -a 256 "$name$ext"; fi
+  file="$name$ext"; if [[ "$file" == yt-dlp.exe ]]; then file=yt-dlp.zip; fi
+  if command -v sha256sum >/dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi
 done | cut -d' ' -f1 | paste -sd, -)
 # Confirm the shipped GUI has these exact tool hashes baked in.
 LC_ALL=C grep -aFq "$BUNDLE_HASHES" "$root/ytdlp-gui$ext"

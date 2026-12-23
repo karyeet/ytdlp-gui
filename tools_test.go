@@ -135,7 +135,7 @@ func TestSignedDownloads(t *testing.T) {
 	updated := []byte("even newer")
 	next := fixtureSignature(t, k, testSum(updated)+"  "+asset+"\n", stamp+1)
 	responses[asset], responses["SHA2-256SUMS"], responses["SHA2-256SUMS.sig"] = updated, next.Sums, next.Signature
-	blocked := filepath.Join(cache, testSum(updated)+executableSuffix)
+	blocked := filepath.Join(cache, testSum(updated)+downloaderSuffix)
 	if err := os.Mkdir(blocked, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestBundle(t *testing.T) {
 	names := []string{"yt-dlp", "deno", "ffmpeg", "ffprobe"}
 	for _, name := range names {
 		digests = append(digests, testSum([]byte(name)))
-		if err := os.WriteFile(filepath.Join(tools, name+executableSuffix), []byte(name), 0700); err != nil {
+		if err := os.WriteFile(filepath.Join(tools, bundledName(name)), []byte(name), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -207,7 +207,7 @@ func TestBundle(t *testing.T) {
 		}
 	}
 	for _, name := range names {
-		path := filepath.Join(tools, name+executableSuffix)
+		path := filepath.Join(tools, bundledName(name))
 		os.WriteFile(path, []byte("changed"), 0700)
 		if _, err := verifyBundle(tools, folder, hashes); err == nil {
 			t.Fatal(name)
@@ -235,7 +235,7 @@ func TestBundledRun(t *testing.T) {
 	updates.checked = true
 	var sums []string
 	for _, name := range []string{"yt-dlp", "deno", "ffmpeg", "ffprobe"} {
-		if err := os.WriteFile(filepath.Join(dir, name+executableSuffix), []byte(name), 0700); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, bundledName(name)), []byte(name), 0700); err != nil {
 			t.Fatal(err)
 		}
 		sums = append(sums, testSum([]byte(name)))

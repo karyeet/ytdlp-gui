@@ -35,7 +35,7 @@ ext=
 case "$target" in
   windows-amd64)
     ext=.exe
-    asset=yt-dlp.exe
+    asset=yt-dlp_win.zip
     triple=x86_64-pc-windows-msvc
     digest=efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade ;;
   linux-amd64)
@@ -59,5 +59,6 @@ rm deno.zip
 fetch_checked "https://raw.githubusercontent.com/denoland/deno/$deno/LICENSE.md" licenses/Deno.txt f62497fffecc0852960c8d3e6934b9db86d16396e9b604072e923892cae3a588
 fetch_checked "https://raw.githubusercontent.com/yt-dlp/yt-dlp/$yt/LICENSE" licenses/yt-dlp.txt 7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c
 signed_asset "$asset"
-mv "$asset" "tools/yt-dlp$ext"
-chmod 755 "tools/deno$ext" "tools/yt-dlp$ext"
+dl=yt-dlp; if [[ -n "$ext" ]]; then dl=yt-dlp.zip; fi
+mv "$asset" "tools/$dl"
+chmod 755 "tools/deno$ext" "tools/$dl"

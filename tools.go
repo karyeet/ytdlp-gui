@@ -49,6 +49,12 @@ func inside(dir, folder string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
+func bundledName(name string) string {
+	if name == "yt-dlp" {
+		return name + downloaderSuffix
+	}
+	return name + executableSuffix
+}
 func verifyBundle(dir, folder, hashes string) (toolset, error) {
 	sums := strings.Split(hashes, ",")
 	info, err := os.Lstat(dir)
@@ -60,7 +66,7 @@ func verifyBundle(dir, folder, hashes string) (toolset, error) {
 	}
 	var paths [4]string
 	for i, name := range []string{"yt-dlp", "deno", "ffmpeg", "ffprobe"} {
-		paths[i] = filepath.Join(dir, name+executableSuffix)
+		paths[i] = filepath.Join(dir, bundledName(name))
 		if !matches(paths[i], sums[i]) {
 			return toolset{}, errors.New(name + " failed verification. Extract a fresh application archive.")
 		}
@@ -97,7 +103,7 @@ type updater struct {
 var updates = updater{key: releaseKey(), client: &http.Client{CheckRedirect: allowToolRedirect}}
 
 func assetName() string {
-	return map[string]string{"windows": "yt-dlp.exe", "linux": "yt-dlp_linux", "darwin": "yt-dlp_macos"}[runtime.GOOS]
+	return map[string]string{"windows": "yt-dlp_win.zip", "linux": "yt-dlp_linux", "darwin": "yt-dlp_macos"}[runtime.GOOS]
 }
 
 func allowToolRedirect(req *http.Request, via []*http.Request) error {
@@ -140,7 +146,7 @@ func (u *updater) selectTool(ctx context.Context, cache, starter string) string 
 		b, _ := os.ReadFile(manifest)
 		if json.Unmarshal(b, &m) == nil {
 			sum, created := m.verify(u.key, asset)
-			path := filepath.Join(cache, sum+executableSuffix)
+			path := filepath.Join(cache, sum+downloaderSuffix)
 			if created > stamp && matches(path, sum) {
 				chosen, stamp = path, created
 			}
@@ -164,7 +170,7 @@ func (u *updater) selectTool(ctx context.Context, cache, starter string) string 
 	if len(data) == 0 || hex.EncodeToString(digest[:]) != sum {
 		return chosen
 	}
-	dest := filepath.Join(cache, sum+executableSuffix)
+	dest := filepath.Join(cache, sum+downloaderSuffix)
 	metadata, _ := json.Marshal(m)
 	if !replaceFile(dest, data, 0700) || !matches(dest, sum) || !replaceFile(manifest, metadata, 0600) {
 		return chosen

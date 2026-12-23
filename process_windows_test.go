@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"errors"
 	"golang.org/x/sys/windows"
 	"os"
@@ -165,5 +166,69 @@ func TestContainerLaunchErrors(t *testing.T) {
 		if _, err := startTool(t.Context(), c); err == nil {
 			t.Fatal("unexpected process")
 		}
+	}
+}
+
+func TestDownloaderArchive(t *testing.T) {
+	for _, name := range []string{"yt-dlp.exe", "../escape", "_internal/../escape", "_internal/escape:stream", "_internal\\escape", "substitute.exe", "_internal/test.dll", "_internal/symlink", "broken"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "app.zip")
+			f, err := os.Create(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := zip.NewWriter(f)
+			h := &zip.FileHeader{Name: name}
+			if name == "_internal/symlink" {
+				h.SetMode(os.ModeSymlink | 0777)
+			}
+			entry, err := w.CreateHeader(h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry.Write([]byte("fixture"))
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			f.Close()
+			if name == "broken" {
+				os.Truncate(file, 5)
+			}
+			out := filepath.Join(dir, "bin")
+			err = unpackDownloader(file, out)
+			_, stageErr := stageTools(toolset{ytdlp: file}, t.TempDir())
+			if (err == nil) != (stageErr == nil) {
+				t.Fatal("archive was not staged consistently", stageErr)
+			}
+			if name == "yt-dlp.exe" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := unpackDownloader(file, out); err == nil {
+					t.Fatal("overwrote staged file")
+				}
+			} else if err == nil {
+				t.Fatal("unsafe or incomplete archive allowed")
+			}
+		})
+	}
+}
+
+func TestOversizeDownloader(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "tool.zip")
+	f, err := os.Create(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	_, err = zw.CreateRaw(&zip.FileHeader{Name: "yt-dlp.exe", UncompressedSize64: 300 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw.Close()
+	f.Close()
+	if err := unpackDownloader(file, t.TempDir()); err == nil {
+		t.Fatal("oversize accepted")
 	}
 }
