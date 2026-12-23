@@ -81,7 +81,7 @@ type window struct {
 	folderButton                      *widget.Button
 	entry                             *widget.Entry
 	count, empty                      *widget.Label
-	list                              *widget.List
+	list                              *downloadList
 	placeholder                       *fyne.Container
 	showAll                           func()
 	filter                            string
@@ -407,6 +407,7 @@ func (w *window) refresh() {
 	} else {
 		w.placeholder.Hide()
 		w.list.Show()
+		w.list.fitRows()
 		w.list.Refresh()
 	}
 }

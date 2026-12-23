@@ -50,6 +50,49 @@ func (r *row) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(content)
 }
 
+// Fyne's list stores heights by index, so refit failed rows when their width
+// or position changes. SetItemHeight must run outside the UpdateItem callback.
+type downloadList struct {
+	widget.List
+	window   *window
+	expanded map[int]bool
+}
+
+func (l *downloadList) Resize(size fyne.Size) {
+	changed := size.Width != l.Size().Width
+	l.List.Resize(size)
+	if changed {
+		l.fitRows()
+	}
+}
+
+func (l *downloadList) fitRows() {
+	var sample *row
+	var compact float32
+	for id, j := range l.window.visible {
+		if j.state != failed && !l.expanded[id] {
+			continue
+		}
+		if sample == nil {
+			// Measure with the real thumbnail, padding, caption font and Retry button.
+			sample = newRow().(*row)
+			compact = sample.MinSize().Height
+			sample.action.SetText("Retry")
+			sample.detail.Wrapping = fyne.TextWrapWord
+			sample.detail.Truncation = fyne.TextTruncateOff
+			sample.Resize(fyne.NewSize(l.Size().Width, compact))
+		}
+		if j.state == failed {
+			sample.detail.SetText(j.description())
+			l.SetItemHeight(id, sample.MinSize().Height)
+			l.expanded[id] = true
+		} else {
+			l.SetItemHeight(id, compact)
+			delete(l.expanded, id)
+		}
+	}
+}
+
 func (w *window) library() fyne.CanvasObject {
 	w.empty = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
 	hint := widget.NewLabel("Paste a link above or enter a URL below.")
@@ -57,7 +100,11 @@ func (w *window) library() fyne.CanvasObject {
 	image.FillMode = canvas.ImageFillContain
 	image.SetMinSize(fyne.NewSize(48, 48))
 	placeholder := container.NewCenter(container.NewVBox(image, w.empty, hint))
-	w.list = widget.NewList(func() int { return len(w.visible) }, newRow, func(id widget.ListItemID, obj fyne.CanvasObject) {
+	w.list = &downloadList{window: w, expanded: make(map[int]bool)}
+	w.list.ExtendBaseWidget(w.list)
+	w.list.Length = func() int { return len(w.visible) }
+	w.list.CreateItem = newRow
+	w.list.UpdateItem = func(id widget.ListItemID, obj fyne.CanvasObject) {
 		j := w.visible[id]
 		r := obj.(*row)
 		icon := theme.MediaVideoIcon()
@@ -80,9 +127,14 @@ func (w *window) library() fyne.CanvasObject {
 			r.icon.Show()
 		}
 		r.title.SetText(j.title)
+		wasWrapped := r.detail.Wrapping != fyne.TextWrapOff
 		r.detail.Importance = widget.LowImportance
+		r.detail.Wrapping = fyne.TextWrapOff
+		r.detail.Truncation = fyne.TextTruncateEllipsis
 		if j.state == failed {
 			r.detail.Importance = widget.DangerImportance
+			r.detail.Wrapping = fyne.TextWrapWord
+			r.detail.Truncation = fyne.TextTruncateOff
 		}
 
 		r.detail.SetText(j.description())
@@ -111,7 +163,10 @@ func (w *window) library() fyne.CanvasObject {
 			r.action.SetIcon(theme.FolderOpenIcon())
 			r.action.OnTapped = func() { w.openFolder(j.folder) }
 		}
-	})
+		if j.state == failed || wasWrapped {
+			r.Refresh()
+		}
+	}
 	w.list.OnSelected = func(id widget.ListItemID) {
 		j := w.visible[id]
 		w.list.UnselectAll()

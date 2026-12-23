@@ -188,3 +188,67 @@ func TestPasteWhileFiltering(t *testing.T) {
 		t.Fatal("paste lost the draft or hid the new item")
 	}
 }
+
+func TestFailedRowWrapsAndReflows(t *testing.T) {
+	w := desktop(t)
+	// A long filename has no convenient word boundaries. The OS error at
+	// the end must still be readable without opening the details dialog.
+	path := "C:\\Downloads\\" + strings.Repeat("recording_", 18) + ".mp4"
+	broken := &item{state: failed, title: "Concert", status: "open " + path + ": file already exists"}
+	w.jobs = queue{broken, {state: completed, title: "Other"}}
+
+	rows := make(map[int]*row)
+	update := w.list.UpdateItem
+	w.list.UpdateItem = func(id int, obj fyne.CanvasObject) {
+		update(id, obj)
+		rows[id] = obj.(*row)
+	}
+	w.refresh()
+	check := func(id int) float32 {
+		t.Helper()
+		r := rows[id]
+		if r == nil || r.detail.Text != broken.description() {
+			t.Fatal("missing error message")
+		}
+		if !strings.Contains(test.RenderToMarkup(w.win.Canvas()), "exists") {
+			t.Fatal("the trailing reason was truncated")
+		}
+		if r.Size().Height < r.MinSize().Height || r.detail.Size().Height < r.detail.MinSize().Height {
+			t.Fatalf("error clipped: row %v needs %v, text %v needs %v",
+				r.Size(), r.MinSize(), r.detail.Size(), r.detail.MinSize())
+		}
+		return r.Size().Height
+	}
+
+	narrow := check(0)
+	compact := rows[1].Size().Height
+	if narrow <= compact {
+		t.Fatal("long error needs a taller row")
+	}
+	w.win.Resize(fyne.NewSize(1800, 540))
+	if wide := check(0); wide >= narrow {
+		t.Fatalf("wider window did not reclaim space: %v to %v", narrow, wide)
+	}
+	w.win.Resize(fyne.NewSize(900, 540))
+	if check(0) != narrow {
+		t.Fatal("narrowing the window did not rewrap the error")
+	}
+	w.search.SetText("Other")
+	if rows[0].Size().Height != compact || rows[0].detail.Size().Height >= compact {
+		t.Fatal("filtering left a tall row or overlapping text")
+	}
+	w.search.SetText("")
+	if check(0) != narrow {
+		t.Fatal("clearing the filter did not restore the wrapped error")
+	}
+	w.reverse = true
+	w.refresh()
+	if check(1) != narrow || rows[0].Size().Height != compact || rows[0].detail.Wrapping != fyne.TextWrapOff {
+		t.Fatal("sorting moved the error without moving its height or wrapping")
+	}
+	broken.state, broken.status = active, "Starting..."
+	w.refresh()
+	if rows[1].Size().Height != compact || rows[1].detail.Wrapping != fyne.TextWrapOff {
+		t.Fatal("retry left the row expanded")
+	}
+}
