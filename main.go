@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image/color"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -74,7 +76,7 @@ func (t greenTheme) Size(name fyne.ThemeSizeName) float32 {
 
 type window struct {
 	store                             *queueStore
-	parallel                          *widget.Select
+	parallel                          *parallelEntry
 	app                               fyne.App
 	win                               fyne.Window
 	media, quality, format, subtitles *widget.Select
@@ -319,6 +321,50 @@ func (w *window) openFolder(path string) {
 	}
 }
 
+// Keep the applied limit separate from edits until Enter or loss of focus.
+type parallelEntry struct {
+	widget.Entry
+	limit int
+}
+
+func (e *parallelEntry) FocusLost() {
+	e.Entry.FocusLost()
+	e.OnSubmitted(e.Text)
+}
+
+func (e *parallelEntry) setLimit(limit int) {
+	e.limit = limit
+	e.SetText(strconv.Itoa(limit))
+}
+
+func parseLimit(text string) (int, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(text))
+	if err != nil || n < 1 {
+		return 0, errors.New("Enter a positive whole number.")
+	}
+	return n, nil
+}
+
+func newParallelEntry(changed func()) *parallelEntry {
+	e := &parallelEntry{}
+	e.ExtendBaseWidget(e)
+	e.Validator = func(text string) error {
+		_, err := parseLimit(text)
+		return err
+	}
+	e.OnSubmitted = func(text string) {
+		n, err := parseLimit(text)
+		if err != nil || n == e.limit {
+			e.setLimit(e.limit)
+			return
+		}
+		e.setLimit(n)
+		changed()
+	}
+	e.setLimit(1)
+	return e
+}
+
 func (w *window) filters() fyne.CanvasObject {
 	w.count = caption("")
 	w.filter = "All"
@@ -367,9 +413,8 @@ func (w *window) filters() fyne.CanvasObject {
 		}
 		w.refresh()
 	}
-	w.parallel = widget.NewSelect([]string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, nil)
-	w.parallel.SetSelectedIndex(0)
-	w.parallel.OnChanged = func(string) { w.startNext() }
+	w.parallel = newParallelEntry(w.startNext)
+	limitBox := container.NewGridWrap(fyne.NewSize(88, w.parallel.MinSize().Height), w.parallel)
 	clear := quietButton("Clear finished", nil, func() {
 		w.jobs = slices.DeleteFunc(w.jobs, func(j *item) bool {
 			if j.state == completed || j.state == canceled {
@@ -381,7 +426,7 @@ func (w *window) filters() fyne.CanvasObject {
 		w.saveQueue()
 		w.refresh()
 	})
-	return container.NewPadded(container.NewVBox(container.NewHBox(tabs, layout.NewSpacer(), caption("Parallel"), w.parallel, w.count, search, order, clear), w.search))
+	return container.NewPadded(container.NewVBox(container.NewHBox(tabs, layout.NewSpacer(), caption("Parallel"), limitBox, w.count, search, order, clear), w.search))
 }
 
 func (j *item) matches(filter string) bool {

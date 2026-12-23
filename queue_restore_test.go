@@ -28,31 +28,67 @@ func eventLoop(t *testing.T, w *window) func() {
 	}
 }
 
+func enterLimit(w *window, value string) {
+	w.parallel.SetText(value)
+	w.parallel.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+}
+
+func TestParallelInput(t *testing.T) {
+	w := desktop(t)
+	w.store = openTestQueue(t, t.TempDir())
+	if w.parallel.Size().Width < 80 {
+		t.Fatalf("leave room for several digits beside the validation icon, got %v", w.parallel.Size())
+	}
+	if w.parallel.Text != "1" {
+		t.Fatal("expected a default of one")
+	}
+	w.win.Canvas().Focus(w.parallel)
+	w.parallel.SetText("125")
+	w.win.Canvas().Focus(w.entry)
+	assertLimit := func() {
+		t.Helper()
+		_, limit, err := w.store.load()
+		if err != nil || limit != 125 || w.parallel.Text != "125" {
+			t.Fatalf("saved %d, displayed %q, error %v", limit, w.parallel.Text, err)
+		}
+	}
+	assertLimit()
+	for _, bad := range []string{"", "0", "-5", "12.3", "abc", strings.Repeat("9", 30)} {
+		w.parallel.SetText(bad)
+		if w.parallel.Validate() == nil {
+			t.Fatalf("accepted %q", bad)
+		}
+		w.saveQueue()
+		w.parallel.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+		assertLimit()
+	}
+}
+
 func TestParallelLimit(t *testing.T) {
 	stubTool(t, "save")
 	w := desktop(t)
 	step := eventLoop(t, w)
 	w.folder = t.TempDir()
-	w.parallel.SetSelected("5")
+	enterLimit(w, "12")
 	for range 20 {
 		w.add("https://example.org/video")
 	}
 	for i, j := range w.jobs {
-		if (i < 5) != (j.state == active) {
+		if (i < 12) != (j.state == active) {
 			t.Fatalf("unexpected state at %d", i)
 		}
 	}
-	w.parallel.SetSelected("2")
-	if w.jobs.running() != 5 {
+	enterLimit(w, "2")
+	if w.jobs.running() != 12 {
 		t.Fatal("lowering limit stopped a worker")
 	}
 	for w.jobs.running() > 2 {
 		step()
 	}
-	if w.jobs[5].state != waiting {
+	if w.jobs[12].state != waiting {
 		t.Fatal("started job above new limit")
 	}
-	w.parallel.SetSelected("4")
+	enterLimit(w, "4")
 	if w.jobs.running() != 4 {
 		t.Fatal("increase did not fill slots")
 	}
@@ -109,7 +145,7 @@ func TestRestartQueue(t *testing.T) {
 	if _, err := openQueue(root, root); err == nil {
 		t.Fatal("two writers opened the queue")
 	}
-	w.parallel.SetSelected("5")
+	enterLimit(w, "25")
 	d := download{"https://example.org/watch?v=1", t.TempDir(), "Video", "720p", "MKV", "en, fr"}
 	done := savedDownload(t)
 	done.id = newID()
@@ -121,9 +157,10 @@ func TestRestartQueue(t *testing.T) {
 	w.saveQueue()
 	w.store.lock.Close()
 	w.store = openTestQueue(t, root)
+	w.parallel.SetText("1")
 	w.jobs = nil
 	w.restoreQueue()
-	if len(w.jobs) != 6 || w.parallel.Selected != "5" || w.jobs[1].download != d || w.jobs[1].state != waiting || w.jobs[2].state != waiting || w.jobs[3].status != "offline" || w.jobs[4].state != paused || w.jobs[5].state != canceled {
+	if len(w.jobs) != 6 || w.parallel.Text != "25" || w.jobs[1].download != d || w.jobs[1].state != waiting || w.jobs[2].state != waiting || w.jobs[3].status != "offline" || w.jobs[4].state != paused || w.jobs[5].state != canceled {
 		t.Fatal("incomplete restore")
 	}
 	if j := w.jobs[0]; j.file != done.file || !j.canDeleteFile() || j.cover == nil || j.meta != done.meta {
@@ -217,7 +254,7 @@ func TestCorruptQueue(t *testing.T) {
 	s := openTestQueue(t, root)
 	w.store = s
 	entry := savedItem{ID: newID(), Link: "https://example.org", Folder: root, Media: "Video", Format: "MP4", Quality: "Best"}
-	for _, bad := range []savedQueue{{Limit: 11}, {Limit: 1, Jobs: []savedItem{entry, entry}}, {Limit: 1, Jobs: []savedItem{{ID: "../../wrong"}}}} {
+	for _, bad := range []savedQueue{{Limit: 0}, {Limit: -1}, {Limit: 1, Jobs: []savedItem{entry, entry}}, {Limit: 1, Jobs: []savedItem{{ID: "../../wrong"}}}} {
 		data, _ := json.Marshal(bad)
 		if err := os.WriteFile(s.path, data, 0600); err != nil {
 			t.Fatal(err)

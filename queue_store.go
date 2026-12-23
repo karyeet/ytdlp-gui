@@ -110,7 +110,7 @@ func (w *window) saveQueue() {
 	if w.store == nil {
 		return
 	}
-	q := savedQueue{Limit: w.parallel.SelectedIndex() + 1}
+	q := savedQueue{Limit: w.parallel.limit}
 	for _, j := range w.jobs {
 		if j.saved != nil && j.identity == "" {
 			j.identity = fileIdentity(j.file, j.saved)
@@ -141,7 +141,7 @@ func (s *queueStore) load() (queue, int, error) {
 	}
 	var q savedQueue
 	invalid := errors.New("Invalid saved download queue. The original file has been preserved.")
-	if json.Unmarshal(data, &q) != nil || q.Limit < 1 || q.Limit > 10 {
+	if json.Unmarshal(data, &q) != nil || q.Limit < 1 {
 		return nil, 0, invalid
 	}
 	var jobs queue
@@ -183,11 +183,7 @@ func (w *window) restoreQueue() {
 		dialog.ShowError(err, w.win)
 		return
 	}
-	// Setting the saved limit must not start jobs before the user confirms.
-	changed := w.parallel.OnChanged
-	w.parallel.OnChanged = nil
-	w.parallel.SetSelectedIndex(limit - 1)
-	w.parallel.OnChanged = changed
+	w.parallel.setLimit(limit)
 	w.jobs = jobs
 	w.refresh()
 	if w.jobs.busy() {

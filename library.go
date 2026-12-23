@@ -237,7 +237,7 @@ func (w *window) add(raw string) {
 // The UI owns all queue state. Only the subprocess and stream reader run off-thread.
 func (w *window) startNext() {
 	for !w.closing {
-		j := w.jobs.next(w.parallel.SelectedIndex() + 1)
+		j := w.jobs.next(w.parallel.limit)
 		if j == nil {
 			break
 		}
