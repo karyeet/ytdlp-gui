@@ -94,7 +94,7 @@ function Add-Product {
     Add-Table Property 'Property~Value' 's72~l0' Property @(
         'ProductName~yt-dlp GUI', 'Manufacturer~karyeet', 'ProductLanguage~1033',
         "ProductCode~$product", "ProductVersion~$Version", "UpgradeCode~$upgrade",
-        'INSTALLLEVEL~1', 'ARPNOMODIFY~1', 'DefaultUIFont~Normal',
+        'INSTALLLEVEL~1', 'ARPNOMODIFY~1', 'ARPSYSTEMCOMPONENT~1', 'DefaultUIFont~Normal',
         'STARTMENUSHORTCUT~1',
         'SecureCustomProperties~STARTMENUSHORTCUT;DESKTOPSHORTCUT;OLDPRODUCTS;NEWPRODUCTS')
     Add-Table Upgrade 'UpgradeCode~VersionMin~VersionMax~Language~Attributes~Remove~ActionProperty' `
@@ -119,8 +119,19 @@ function Add-Product {
         'Desktop~{E719EB44-EDC7-40D5-B50B-024D71E3BE4E}~DesktopFolder~260~DESKTOPSHORTCUT=1~DesktopKey')
     $components = 'Application','Tools','Licenses','StartMenu','Desktop'
     Add-Table FeatureComponents 'Feature_~Component_' 's38~s72' 'Feature_~Component_' ($components | ForEach-Object { "Main~$_" })
-    Add-Table Registry 'Registry~Root~Key~Name~Value~Component_' 's72~i2~l255~L255~L0~s72' Registry `
-        ($components | ForEach-Object { "$($_)Key~1~Software\karyeet\yt-dlp GUI\Installer~$_~1~$_" })
+    # Publish one explicit per-user Installed apps entry. ARPSYSTEMCOMPONENT
+    # hides the implicit MSI listing on systems that would also display it.
+    $uninstall = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\karyeet.ytdlp-gui'
+    $registry = @($components | ForEach-Object { "$($_)Key~1~Software\karyeet\yt-dlp GUI\Installer~$_~1~$_" })
+    $registry += @(
+        "AppName~1~$uninstall~DisplayName~[ProductName]~Application",
+        "AppVersion~1~$uninstall~DisplayVersion~[ProductVersion]~Application",
+        "AppPublisher~1~$uninstall~Publisher~[Manufacturer]~Application",
+        "AppIcon~1~$uninstall~DisplayIcon~[#File1]~Application",
+        "AppLocation~1~$uninstall~InstallLocation~[APPDIR]~Application",
+        "AppNoModify~1~$uninstall~NoModify~#1~Application",
+        "AppUninstall~1~$uninstall~UninstallString~`"[System64Folder]msiexec.exe`" /x [ProductCode]~Application")
+    Add-Table Registry 'Registry~Root~Key~Name~Value~Component_' 's72~i2~l255~L255~L0~s72' Registry $registry
     Add-Table RemoveFile 'FileKey~Component_~FileName~DirProperty~InstallMode' 's72~s72~L255~s72~i2' FileKey @(
         'RemoveTools~Tools~~ToolsDir~2', 'RemoveLicenses~Licenses~~LicensesDir~2', 'RemoveApp~Application~~APPDIR~2')
     Add-Table Shortcut 'Shortcut~Directory_~Name~Component_~Target~Arguments~Description~Hotkey~Icon_~IconIndex~ShowCmd~WkDir' `

@@ -38,7 +38,7 @@ if ($product -notmatch '^\{[A-F0-9-]{36}\}$') { throw 'Invalid MSI product ID.' 
 [GC]::Collect()
 [GC]::WaitForPendingFinalizers()
 
-$registration = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$product"
+$registration = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\karyeet.ytdlp-gui"
 $settings = Join-Path $env:USERPROFILE 'AppData\Roaming\fyne\com.github.karyeet.ytdlp-gui'
 $icons = Join-Path $env:LOCALAPPDATA 'fyne\com.github.karyeet.ytdlp-gui'
 $cache = Join-Path $env:LOCALAPPDATA 'ytdlp-gui'
@@ -65,8 +65,9 @@ function Assert-Installation([bool]$StartMenu, [bool]$DesktopIcon) {
     if ($engine.ProductState($product) -ne 5 -or $engine.ProductInfo($product, 'AssignmentType') -ne '0') {
         throw 'Missing per-user MSI registration.'
     }
+    $expectedCommand = '"{0}\System32\msiexec.exe" /x {1}' -f $env:SystemRoot, $product
     $entry = Get-ItemProperty -LiteralPath $registration
-    if ($entry.DisplayName -ne 'yt-dlp GUI' -or $entry.UninstallString -notlike "*$product*" -or
+    if ($entry.DisplayName -ne 'yt-dlp GUI' -or $entry.UninstallString -ne $expectedCommand -or
         ($entry.PSObject.Properties['SystemComponent'] -and $entry.SystemComponent -eq 1) -or
         ($entry.PSObject.Properties['NoRemove'] -and $entry.NoRemove -eq 1)) {
         throw 'Missing or hidden Windows Installed apps entry.'
@@ -92,7 +93,7 @@ function Uninstall-App([bool]$KeepFolder = $false) {
     }
 }
 
-foreach ($path in @($installDir, $menu, $desktop, $settings, $icons, $cache, $download)) {
+foreach ($path in @($registration, $installDir, $menu, $desktop, $settings, $icons, $cache, $download)) {
     if (Test-Path -LiteralPath $path) { throw "Refusing to replace existing $path" }
 }
 [void][IO.Directory]::CreateDirectory((Split-Path -Parent $download))
