@@ -39,13 +39,24 @@ func TestStarterSignature(t *testing.T) {
 	}
 }
 
-// Exercise the package with no network beyond the loopback media fixture.
-func TestLocalDownload(t *testing.T) {
+// Test the shipped starter in isolation. A real user's signed update cache
+// must not influence the result or be created by these tests.
+func usePackagedTools(t *testing.T) {
+	t.Helper()
+	cache := t.TempDir()
+	t.Setenv("HOME", cache)
+	t.Setenv("LOCALAPPDATA", cache)
+	t.Setenv("XDG_CACHE_HOME", cache)
 	previous, old, oldUpdates := bundleDir, packagedHashes, updates
 	t.Cleanup(func() { bundleDir, packagedHashes, updates = previous, old, oldUpdates })
 	bundleDir = filepath.Join(os.Getenv("BUNDLE"), "tools")
 	packagedHashes = os.Getenv("BUNDLE_HASHES")
 	updates.checked = true
+}
+
+// Exercise the package with no network beyond the loopback media fixture.
+func TestLocalDownload(t *testing.T) {
+	usePackagedTools(t)
 	payload := bytes.Repeat([]byte("test video payload"), 4096)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -125,11 +136,7 @@ func silentWAV(t *testing.T) []byte {
 }
 
 func TestSandboxAudio(t *testing.T) {
-	tools := filepath.Join(os.Getenv("BUNDLE"), "tools")
-
-	previous, old, oldUpdates := bundleDir, packagedHashes, updates
-	t.Cleanup(func() { bundleDir, packagedHashes, updates = previous, old, oldUpdates })
-	bundleDir, packagedHashes, updates.checked = tools, os.Getenv("BUNDLE_HASHES"), true
+	usePackagedTools(t)
 	d := download{"https://example.invalid/source.wav", t.TempDir(), "Audio", "Best", "MP3", ""}
 	embeddedFixture(t, silentWAV(t), "audio/wav", "wav")
 	var j item
@@ -234,10 +241,7 @@ func embeddedFixture(t *testing.T, data []byte, kind, ext string) {
 // Exercise remuxing and embedding in the sandbox. Probe the published file,
 // not just the command line or temporary subtitle files.
 func TestEmbeddedSubtitles(t *testing.T) {
-	previous, old, oldUpdates := bundleDir, packagedHashes, updates
-	t.Cleanup(func() { bundleDir, packagedHashes, updates = previous, old, oldUpdates })
-	bundleDir = filepath.Join(os.Getenv("BUNDLE"), "tools")
-	packagedHashes, updates.checked = os.Getenv("BUNDLE_HASHES"), true
+	usePackagedTools(t)
 	input := filepath.Join(t.TempDir(), "sample.mkv")
 	cmd := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffmpeg"+executableSuffix), "-v", "error", "-i", "pipe:0", "-c:a", "aac", input)
 	cmd.Stdin = bytes.NewReader(silentWAV(t))
