@@ -12,8 +12,50 @@ permissions:
   contents: read
 
 jobs:
+  sandbox-fixture:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sandbox'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.x'
+      - name: Exercise sandbox with attested v0.1.0 tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          url=https://github.com/karyeet/ytdlp-gui/releases/download/v0.1.0
+          mkdir bundle
+          ext=
+          tags=integration
+          export BUNDLE="$PWD/bundle"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            curl -fsSL --proto '=https' --proto-redir '=https' "$url/ytdlp-gui-windows-amd64.zip" -o fixture.zip
+            echo 'a43f35afd28b174809688eefcd4a01f345562bf778723d17c1258c5d053f27e2  fixture.zip' | sha256sum -c -
+            pwsh -NoProfile -Command 'Expand-Archive -LiteralPath fixture.zip -DestinationPath bundle'
+            export BUNDLE="$(cygpath -w "$BUNDLE")"
+            export CGO_ENABLED=0
+            ext=.exe
+            tags=ci,integration
+          else
+            curl -fsSL --proto '=https' --proto-redir '=https' "$url/ytdlp-gui-macos-arm64.tar.gz" -o fixture.tgz
+            echo '72916dbf11fb560708abd654e6b885205d5ac7235156c421611772fdc5587978  fixture.tgz' | shasum -a 256 -c -
+            tar xzf fixture.tgz -C bundle
+          fi
+          export BUNDLE_HASHES
+          BUNDLE_HASHES=$(cd bundle/tools && for name in yt-dlp deno ffmpeg ffprobe; do
+            if command -v sha256sum >/dev/null; then sha256sum "$name$ext"; else shasum -a 256 "$name$ext"; fi
+          done | cut -d' ' -f1 | paste -sd, -)
+          go test -tags "$tags" -count=1 -run '^(TestLocalDownload|TestSandboxAudio|TestSandboxStartup)$' -v ./...
+
   build:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && github.ref != 'refs/heads/sandbox'
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]

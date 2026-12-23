@@ -8,9 +8,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -130,5 +132,53 @@ func TestSandboxAudio(t *testing.T) {
 	out, err := os.ReadFile(j.file)
 	if err != nil || filepath.Ext(j.file) != ".mp3" || len(out) < 1000 || !bytes.HasPrefix(out, []byte("ID3")) {
 		t.Fatal("invalid MP3 output", err, len(out))
+	}
+}
+
+// Run each bundled executable through the same launcher as a download.
+// Only fixed version queries are logged, never user URLs or traffic.
+func TestSandboxStartup(t *testing.T) {
+	dir := filepath.Join(os.Getenv("BUNDLE"), "tools")
+	tools, err := verifyBundle(dir, t.TempDir(), os.Getenv("BUNDLE_HASHES"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"yt-dlp", "deno", "ffmpeg", "ffprobe"} {
+		t.Run(name, func(t *testing.T) {
+			base := t.TempDir()
+			work := filepath.Join(base, "work")
+			if err := os.Mkdir(work, 0700); err != nil {
+				t.Fatal(err)
+			}
+			staged, err := stageTools(tools, base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := filepath.Dir(staged.deno)
+			flag := "--version"
+			if name == "ffmpeg" || name == "ffprobe" {
+				flag = "-version"
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, filepath.Join(bin, name+executableSuffix), flag)
+			cmd.Dir = work
+			cmd.Env = cleanEnvironment(bin, work)
+			var diag diagnostics
+			cmd.Stderr = &diag
+			pipe, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pipe.Close()
+			wait, err := startTool(ctx, cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n, _ := io.Copy(io.Discard, pipe)
+			if err := wait(); err != nil || n == 0 {
+				t.Fatalf("sandbox startup: %v: %s", err, displayText(string(diag.tail)))
+			}
+		})
 	}
 }
