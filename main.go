@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"image/color"
 	"net/http"
@@ -191,11 +190,10 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.quality = widget.NewSelect(qualities, nil)
 	w.quality.SetSelectedIndex(0)
 	w.format = widget.NewSelect(videoFormats, nil)
-	w.subtitles = widget.NewSelect([]string{"Languages", "None"}, nil)
+	w.subtitles = widget.NewSelect([]string{"None", "Languages"}, nil)
 	w.subtitles.PlaceHolder = "Languages"
-	w.subtitles.SetSelectedIndex(0)
-	w.subtitleLanguages = "en"
 	w.subtitles.OnChanged = w.selectSubtitles
+	w.subtitles.SetSelected("None")
 	w.media = widget.NewSelect(mediaTypes, func(media string) {
 		if media == "Audio" {
 			w.quality.Disable()
@@ -337,24 +335,12 @@ func (e *parallelEntry) setLimit(limit int) {
 	e.SetText(strconv.Itoa(limit))
 }
 
-func parseLimit(text string) (int, error) {
-	n, err := strconv.Atoi(strings.TrimSpace(text))
-	if err != nil || n < 1 {
-		return 0, errors.New("Enter a positive whole number.")
-	}
-	return n, nil
-}
-
 func newParallelEntry(changed func()) *parallelEntry {
 	e := &parallelEntry{}
 	e.ExtendBaseWidget(e)
-	e.Validator = func(text string) error {
-		_, err := parseLimit(text)
-		return err
-	}
 	e.OnSubmitted = func(text string) {
-		n, err := parseLimit(text)
-		if err != nil || n == e.limit {
+		n, err := strconv.Atoi(strings.TrimSpace(text))
+		if err != nil || n < 1 || n == e.limit {
 			e.setLimit(e.limit)
 			return
 		}
@@ -414,7 +400,7 @@ func (w *window) filters() fyne.CanvasObject {
 		w.refresh()
 	}
 	w.parallel = newParallelEntry(w.startNext)
-	limitBox := container.NewGridWrap(fyne.NewSize(88, w.parallel.MinSize().Height), w.parallel)
+	limitBox := container.NewGridWrap(fyne.NewSize(62, w.parallel.MinSize().Height), w.parallel)
 	clear := quietButton("Clear finished", nil, func() {
 		w.jobs = slices.DeleteFunc(w.jobs, func(j *item) bool {
 			if j.state == completed || j.state == canceled {
@@ -426,7 +412,7 @@ func (w *window) filters() fyne.CanvasObject {
 		w.saveQueue()
 		w.refresh()
 	})
-	return container.NewPadded(container.NewVBox(container.NewHBox(tabs, layout.NewSpacer(), caption("Parallel"), limitBox, w.count, search, order, clear), w.search))
+	return container.NewPadded(container.NewVBox(container.NewHBox(tabs, layout.NewSpacer(), caption("Parallel downloads"), limitBox, w.count, search, order, clear), w.search))
 }
 
 func (j *item) matches(filter string) bool {

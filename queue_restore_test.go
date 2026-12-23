@@ -36,8 +36,11 @@ func enterLimit(w *window, value string) {
 func TestParallelInput(t *testing.T) {
 	w := desktop(t)
 	w.store = openTestQueue(t, t.TempDir())
-	if w.parallel.Size().Width < 80 {
-		t.Fatalf("leave room for several digits beside the validation icon, got %v", w.parallel.Size())
+	if !strings.Contains(test.RenderToMarkup(w.win.Canvas()), "Parallel downloads") {
+		t.Error("missing Parallel downloads label")
+	}
+	if w.parallel.Validator != nil || w.parallel.ActionItem != nil {
+		t.Error("the limit field should not show a validation icon")
 	}
 	if w.parallel.Text != "1" {
 		t.Fatal("expected a default of one")
@@ -55,9 +58,6 @@ func TestParallelInput(t *testing.T) {
 	assertLimit()
 	for _, bad := range []string{"", "0", "-5", "12.3", "abc", strings.Repeat("9", 30)} {
 		w.parallel.SetText(bad)
-		if w.parallel.Validate() == nil {
-			t.Fatalf("accepted %q", bad)
-		}
 		w.saveQueue()
 		w.parallel.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
 		assertLimit()

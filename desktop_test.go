@@ -187,8 +187,8 @@ func TestStateTabs(t *testing.T) {
 func TestSubtitleSelection(t *testing.T) {
 	w := desktop(t)
 	w.jobs = queue{{state: active}}
-	if !slices.Equal(w.subtitles.Options, []string{"Languages", "None"}) || w.subtitles.Selected != "Languages" || w.subtitles.Disabled() || w.win.Canvas().Overlays().Top() != nil {
-		t.Fatal("default should select languages without opening the dialog")
+	if !slices.Equal(w.subtitles.Options, []string{"None", "Languages"}) || w.subtitles.Selected != "None" || w.subtitles.Disabled() || w.win.Canvas().Overlays().Top() != nil {
+		t.Fatal("subtitles should default to None without opening the dialog")
 	}
 	w.add("https://example.org/default")
 	w.subtitles.SetSelected("None")
@@ -234,7 +234,7 @@ func TestSubtitleSelection(t *testing.T) {
 	w.format.SetSelected("MKV")
 	w.add("https://example.org/some")
 	w.subtitles.SetSelected("None")
-	if w.jobs[1].subtitles != "en" || w.jobs[1].format != "MP4" || w.jobs[2].subtitles != "" || w.jobs[3].subtitles != "en, fr, pt-BR" || w.jobs[3].format != "MKV" {
+	if w.jobs[1].subtitles != "" || w.jobs[1].format != "MP4" || w.jobs[2].subtitles != "" || w.jobs[3].subtitles != "en, fr, pt-BR" || w.jobs[3].format != "MKV" {
 		t.Fatal("each job must keep its own subtitle and container options")
 	}
 }
