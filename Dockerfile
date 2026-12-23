@@ -1,17 +1,21 @@
-FROM golang:1.27-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS dev
+FROM golang:1.27-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS toolchain
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc-mingw-w64-x86-64 libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev \
     xz-utils zip unzip pkg-config python3 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
+
+FROM toolchain AS dev
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 COPY *.go ./
 COPY cmd/cleanup/ cmd/cleanup/
 CMD ["go", "test", "./..."]
 
-FROM dev AS sources
-COPY scripts/ scripts/
+# Keep native media builds independent of GUI, Go module and installer changes.
+FROM toolchain AS sources
+COPY signature.go release_asset_test.go ./
+COPY scripts/fetch.sh scripts/media.sh scripts/
 RUN bash scripts/fetch.sh sources /sources && \
     mkdir /out && cp scripts/media.sh scripts/fetch.sh /sources/ && \
     tar -czf /out/ytdlp-gui-tool-sources.tar.gz -C /sources \
@@ -25,18 +29,23 @@ FROM sources AS windows
 RUN bash scripts/media.sh windows-amd64 /sources /windows && \
     bash scripts/fetch.sh windows-amd64 /windows
 
-FROM sources AS build
-ARG VERSION=dev
-ARG REPOSITORY=karyeet/ytdlp-gui
+FROM dev AS build
 RUN --mount=type=cache,target=/root/.cache/go-build \
     go test -cover -trimpath -vet=all -mod=readonly ./...
+COPY scripts/package.sh scripts/NOTICE.txt scripts/
+ARG VERSION=dev
+ARG REPOSITORY=karyeet/ytdlp-gui
 
 FROM build AS package-linux
 COPY --from=linux /linux /linux
 RUN --mount=type=cache,target=/root/.cache/go-build \
     bash scripts/package.sh linux-amd64 /linux /out
-RUN --network=none bash scripts/build-linux-installer.sh /out && \
-    setpriv --reuid=65534 --regid=65534 --clear-groups bash scripts/test-linux-installer.sh /out
+COPY scripts/build-linux-installer.sh scripts/install-linux.sh scripts/uninstall-linux.sh scripts/
+RUN --network=none bash scripts/build-linux-installer.sh /out
+
+FROM package-linux AS test-linux-installer
+COPY scripts/test-linux-installer.sh scripts/
+RUN --network=none setpriv --reuid=65534 --regid=65534 --clear-groups bash scripts/test-linux-installer.sh /out
 
 FROM build AS package-windows
 COPY --from=windows /windows /windows
@@ -45,8 +54,8 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 FROM scratch AS linux-artifacts
 COPY --from=package-linux /out/ytdlp-gui-linux-amd64.tar.gz /
-COPY --from=package-linux /out/ytdlp-gui-linux-amd64.run /
-COPY --from=package-linux /out/ytdlp-gui-tool-sources.tar.gz /
+COPY --from=test-linux-installer /out/ytdlp-gui-linux-amd64.run /
+COPY --from=sources /out/ytdlp-gui-tool-sources.tar.gz /
 
 FROM scratch AS windows-artifacts
 COPY --from=package-windows /out/ytdlp-gui-windows-amd64.zip /
