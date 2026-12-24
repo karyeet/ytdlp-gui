@@ -12,7 +12,7 @@ import (
 )
 
 func TestWindowsIcon(t *testing.T) {
-	src, err := os.Open("../../icon.svg")
+	src, err := os.Open("../../internal/desktop/icon.svg")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,7 +3,13 @@
 !go.mod
 !go.sum
 !*.go
-!icon.svg
+!internal/desktop/*.go
+!internal/folderpicker/*.go
+!internal/localfs/*.go
+!internal/tools/*.go
+!internal/validate/*.go
+!internal/ytdlp/*.go
+!internal/desktop/icon.svg
 !cmd/winicon/*.go
 !cmd/cleanup/*.go
 !scripts/

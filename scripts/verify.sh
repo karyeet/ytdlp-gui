@@ -23,5 +23,5 @@ go test -count=1 -tags "$tags" -run '^TestStarterSignature$' -v ./...
 bash scripts/smoke.sh "$root/tools" "$ext"
 go test -count=1 -tags "$tags" -run '^(TestLocalDownload|TestSandboxAudio|TestEmbeddedSubtitles|TestSandboxStartup|TestDesktop.*)$' -v ./...
 if [[ ${LIVE_YOUTUBE:-0} == 1 ]]; then
-  go test -count=1 -tags "$tags" -timeout 5m -run '^TestLiveYouTube$' -v .
+  go test -count=1 -tags "$tags" -timeout 5m -run '^TestLiveYouTube$' -v ./internal/desktop
 fi

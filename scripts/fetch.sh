@@ -23,7 +23,7 @@ signed_asset() {
   # with the GUI's pinned yt-dlp key before packaging or execution.
   local release_dir=$PWD
   (cd "$project" && RELEASE_DIR="$release_dir" RELEASE_ASSET="$1" \
-    go test -count=1 -tags integration signature.go release_asset_test.go)
+    go test -count=1 -tags integration internal/tools/signature.go internal/tools/release_asset_test.go)
 }
 if [[ "$target" == sources ]]; then
   fetch_checked https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz ffmpeg-9.1.tar.xz 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433

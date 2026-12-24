@@ -17,14 +17,15 @@ CMD ["xvfb-run", "-a", "-s", "-screen 0 1280x800x24 -dpi 96", "python3", "script
 FROM toolchain AS dev
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
-COPY *.go icon.svg ./
+COPY *.go ./
+COPY internal/ internal/
 COPY cmd/cleanup/ cmd/cleanup/
 COPY cmd/winicon/ cmd/winicon/
 CMD ["go", "test", "./..."]
 
 # Keep native media builds independent of GUI, Go module and installer changes.
 FROM toolchain AS sources
-COPY signature.go release_asset_test.go ./
+COPY internal/tools/signature.go internal/tools/release_asset_test.go internal/tools/
 COPY scripts/fetch.sh scripts/media.sh scripts/
 RUN bash scripts/fetch.sh sources /sources && \
     mkdir /out && cp scripts/media.sh scripts/fetch.sh /sources/ && \
@@ -61,7 +62,7 @@ FROM build AS package-windows
 # Both shortcuts use the target executable's first icon. Generate it only
 # in this build stage so the portable EXE and MSI contain the same resource.
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    go run -mod=readonly ./cmd/winicon < icon.svg > /tmp/download.ico && \
+    go run -mod=readonly ./cmd/winicon < internal/desktop/icon.svg > /tmp/download.ico && \
     echo '1 ICON "/tmp/download.ico"' | x86_64-w64-mingw32-windres -J rc -O coff -o icon_windows_amd64.syso
 COPY --from=windows /windows /windows
 RUN --mount=type=cache,target=/root/.cache/go-build \
