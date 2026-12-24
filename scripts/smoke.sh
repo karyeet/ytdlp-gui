@@ -3,10 +3,16 @@
 set -euo pipefail
 tools=$(cd "$1" && pwd)
 ext=${2:-}
+expected=$(sed -n 's/^deno=v//p' "$(dirname "$0")/fetch.sh")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
-"$tools/deno$ext" eval 'if (6 * 7 !== 42) Deno.exit(1)'
+actual=$("$tools/deno$ext" eval 'console.log(Deno.version.deno)' | tr -d '\r')
+if [[ -z "$expected" || "$actual" != "$expected" ]]; then
+  echo "Expected Deno $expected, found $actual" >&2
+  exit 1
+fi
+echo "Verified bundled Deno $actual"
 if [[ -z "$ext" ]]; then "$tools/yt-dlp" --ignore-config --no-plugin-dirs --version; fi
 python=python3
 if [[ "$ext" == .exe ]]; then python=python; fi

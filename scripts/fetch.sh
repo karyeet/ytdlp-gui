@@ -3,7 +3,7 @@ set -euo pipefail
 project=$PWD
 target=$1
 dest=$2
-deno=v2.9.9
+deno=v2.9.10
 yt=2026.12.12
 base="https://github.com/yt-dlp/yt-dlp/releases/download/$yt"
 fetch() {
@@ -37,19 +37,19 @@ case "$target" in
     ext=.exe
     asset=yt-dlp_win.zip
     triple=x86_64-pc-windows-msvc
-    digest=efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade ;;
+    digest=a450f28de01bcad49005eb4a1963883e871c19a0a1f642292882e5d079f3482d ;;
   linux-amd64)
     asset=yt-dlp_linux
     triple=x86_64-unknown-linux-gnu
-    digest=96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909 ;;
+    digest=8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63 ;;
   macos-arm64)
     asset=yt-dlp_macos
     triple=aarch64-apple-darwin
-    digest=09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f ;;
+    digest=ca251cc3a3e5372d6e3e45fe897f618b85b810996d23397d5c07c2581e7d0b85 ;;
   macos-amd64)
     asset=yt-dlp_macos
     triple=x86_64-apple-darwin
-    digest=a9b39ef1fb1839eb3a5c37573f3967ce43be4ea0cc0592cacec7a924b2f9e6cb ;;
+    digest=23cf3f22b41bed39eb3b417f75420125241a6813f82d2e13c582b3d7da54f26c ;;
   *) exit 1 ;;
 esac
 mkdir -p tools licenses
