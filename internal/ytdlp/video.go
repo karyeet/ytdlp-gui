@@ -27,6 +27,11 @@ func (d Request) videoArguments() []string {
 		// Ask yt-dlp to use its codec table for separate tracks. Preserve
 		// existing MP4 files for inspection and convert other containers to MKV.
 		merge, remux = "mp4/mkv", "mp4>mp4/mkv"
+		// Embed SRT directly in Matroska. Rewriting a VP9 MP4 to add
+		// subtitles can destroy its codec configuration before we probe it.
+		if d.Subtitles != "" {
+			merge, remux = "mkv", "mkv"
+		}
 	}
 	var args []string
 	switch d.Codec {

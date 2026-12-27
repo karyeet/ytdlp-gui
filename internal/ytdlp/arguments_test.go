@@ -132,6 +132,9 @@ func TestCodecPreference(t *testing.T) {
 		if name == "Compatibility" && (!slices.Contains(args, "mp4") || slices.Contains(args, "mkv")) {
 			t.Error("old MKV queue entry must still produce MP4")
 		}
+		if name != "Compatibility" && args[slices.Index(args, "--remux-video")+1] != "mkv" {
+			t.Error("embed subtitles directly in MKV for adaptive containers")
+		}
 	}
 	d.Format = "Auto"
 	for _, codec := range []string{"Automatic", "Compatibility", "Efficiency", "Highest bitrate"} {

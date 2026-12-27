@@ -370,6 +370,34 @@ func TestDesktopCodecFormats(t *testing.T) {
 	}
 }
 
+func TestDesktopVP9Subtitles(t *testing.T) {
+	usePackagedTools(t)
+	for _, mode := range []string{"Highest bitrate", "Efficiency"} {
+		t.Run(mode, func(t *testing.T) {
+			data := codecSample("vp9", "vp09", "mp4a")
+			loadFixture(t, map[string]any{
+				"extractor": "generic", "extractor_key": "Generic", "id": "subtitles", "title": "Embedded", "ext": "mp4",
+				"vcodec": "vp09.00.41.08", "acodec": "mp4a.40.2", "height": 360,
+				"url":       "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(data),
+				"subtitles": map[string]any{"en": []map[string]string{{"ext": "srt", "data": "1\n00:00:00,000 --> 00:00:00,750\nHello\n\n"}}},
+			})
+			w, finish := downloadWindow(t)
+			w.codec.SetSelected(mode)
+			selectLanguages(t, w, "en")
+			submitLink(t, w)
+			finish()
+			path := w.jobs[0].file
+			probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name:stream_tags=language:format=format_name", "-of", "csv=p=0", path)
+			out, err := probe.Output()
+			for _, want := range []string{"matroska", "vp9", "aac", "subrip", "eng"} {
+				if err != nil || !strings.Contains(string(out), want) {
+					t.Fatalf("expected %s in saved video: %q, %v", want, out, err)
+				}
+			}
+		})
+	}
+}
+
 func TestDesktopMissingCodec(t *testing.T) {
 	usePackagedTools(t)
 	for _, tc := range []struct{ mode, video, audio, want string }{
