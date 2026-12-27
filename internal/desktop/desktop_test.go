@@ -277,3 +277,66 @@ func TestSubtitleLabelFits(t *testing.T) {
 		t.Errorf("audio toolbar is too wide: %v", size)
 	}
 }
+
+func TestCodecFormat(t *testing.T) {
+	w := desktop(t)
+	want := []string{"Automatic", "Highest bitrate", "Compatibility", "Efficiency"}
+	if !strings.Contains(test.RenderToMarkup(w.win.Canvas()), "Codec Format") ||
+		!slices.Equal(w.codec.Options, want) || w.codec.Selected != "Automatic" || w.codec.Disabled() {
+		t.Fatal("missing codec choices or wrong initial selection")
+	}
+	for _, name := range want {
+		w.codec.SetSelected(name)
+		ref := widget.NewSelect(nil, nil)
+		ref.PlaceHolder = name
+		if w.codec.Size().Width < ref.MinSize().Width || w.win.Content().MinSize().Width > 800 {
+			t.Errorf("codec choice %q does not fit", name)
+		}
+	}
+	w.media.SetSelected("Audio")
+	if !w.codec.Disabled() {
+		t.Fatal("audio mode offers video codec selection")
+	}
+	w.media.SetSelected("Video")
+	if w.codec.Disabled() || w.codec.Selected != "Efficiency" {
+		t.Fatal("lost codec when switching media")
+	}
+	w.toolbar()
+	if w.codec.Selected != "Efficiency" {
+		t.Fatal("did not remember codec preference")
+	}
+	w.app.Preferences().SetString("codec", "--exec")
+	w.toolbar()
+	if w.codec.Selected != "Automatic" {
+		t.Fatal("unsafe preference did not fall back to Automatic")
+	}
+}
+
+func TestQueueCodecFormat(t *testing.T) {
+	w := desktop(t)
+	w.store = openTestQueue(t, t.TempDir())
+	w.folder = t.TempDir()
+	// Keep the single worker occupied while the user queues a batch.
+	w.jobs = queue{{id: newID(), state: active, download: download{
+		Link: "https://example.org/first", Folder: w.folder, Media: "Video", Quality: "Best", Format: "MP4",
+	}}}
+	w.codec.SetSelected("Highest bitrate")
+	w.add("https://example.org/a\nhttps://example.org/b")
+	w.codec.SetSelected("Compatibility")
+	w.add("https://example.org/c")
+	w.codec.SetSelected("Automatic")
+	restored, _, err := w.store.load()
+	if err != nil || len(restored) != 4 {
+		t.Fatal("restore queue", err)
+	}
+	for i, want := range []string{"", "Highest bitrate", "Highest bitrate", "Compatibility"} {
+		if w.jobs[i].Codec != want || restored[i].Codec != want {
+			t.Errorf("job %d lost format %q before or after restart", i, want)
+		}
+	}
+	w.jobs[1].Codec = "--exec"
+	w.saveQueue()
+	if _, _, err := w.store.load(); err == nil {
+		t.Fatal("accepted unsafe codec from queue")
+	}
+}

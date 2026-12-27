@@ -73,7 +73,7 @@ func TestRetryTimerAndQueue(t *testing.T) {
 	stubTool(t, "save")
 	w := desktop(t)
 	step := eventLoop(t, w)
-	d := download{"https://example.org", t.TempDir(), "Video", "Best", "MP4", ""}
+	d := download{Link: "https://example.org", Folder: t.TempDir(), Media: "Video", Quality: "Best", Format: "MP4"}
 	first := &item{id: newID(), download: d, retry: true, state: active, cancel: func() {}}
 	next := &item{id: newID(), download: d, state: waiting}
 	w.jobs = queue{first, next}
@@ -134,7 +134,7 @@ func TestStopRetry(t *testing.T) {
 func TestRetryRestart(t *testing.T) {
 	w := desktop(t)
 	w.store = openTestQueue(t, t.TempDir())
-	d := download{"https://example.org", t.TempDir(), "Video", "Best", "MP4", ""}
+	d := download{Link: "https://example.org", Folder: t.TempDir(), Media: "Video", Quality: "Best", Format: "MP4"}
 	j := &item{id: newID(), download: d, state: active, retry: true, cancel: func() {}}
 	w.jobs = queue{j}
 	w.finished(j, downloadFailure("offline"))

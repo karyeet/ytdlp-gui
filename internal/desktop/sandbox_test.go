@@ -20,7 +20,7 @@ func TestDownloadBoundary(t *testing.T) {
 	t.Setenv("SAVE", dir)
 	t.Setenv("PRIVATE_CANARY", "should-never-be-inherited")
 	stubTool(t, "boundary")
-	d := download{"https://example.org/video", dir, "Video", "Best", "MP4", ""}
+	d := download{Link: "https://example.org/video", Folder: dir, Media: "Video", Quality: "Best", Format: "MP4"}
 	var j item
 	if err := d.run(t.Context(), j.update); err != nil {
 		t.Fatal(err)
@@ -43,7 +43,7 @@ func TestInvalidOrFailedDownloadsNeverPublish(t *testing.T) {
 			dir := t.TempDir()
 			stubTool(t, mode)
 			t.Setenv("SAVE", dir)
-			d := download{"https://example.org/video", dir, "Video", "Best", "MP4", ""}
+			d := download{Link: "https://example.org/video", Folder: dir, Media: "Video", Quality: "Best", Format: "MP4"}
 			path := filepath.Join(dir, "song.mp4")
 			var j item
 			if err := d.run(t.Context(), j.update); err == nil || errors.Is(err, context.Canceled) || j.file != "" {
@@ -96,7 +96,7 @@ func TestScratchAndPublishFailures(t *testing.T) {
 		t.Fatal("partial output left behind")
 	}
 	stubTool(t, "save")
-	d := download{"https://example.org", "relative", "Video", "Best", "MP4", ""}
+	d := download{Link: "https://example.org", Folder: "relative", Media: "Video", Quality: "Best", Format: "MP4"}
 	if err := d.run(t.Context(), nil); err == nil {
 		t.Fatal("relative folder allowed")
 	}
@@ -117,7 +117,7 @@ func TestScratchAndPublishFailures(t *testing.T) {
 
 func TestCannotExecuteDownloadedProgram(t *testing.T) {
 	stubTool(t, "execfile")
-	d := download{"https://example.org", t.TempDir(), "Video", "Best", "MP4", ""}
+	d := download{Link: "https://example.org", Folder: t.TempDir(), Media: "Video", Quality: "Best", Format: "MP4"}
 	if err := d.run(t.Context(), func(ytdlp.Progress) {}); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestScratchAlias(t *testing.T) {
 	for _, key := range []string{"TMPDIR", "TEMP", "TMP"} {
 		t.Setenv(key, alias)
 	}
-	d := download{"https://example.org/test", out, "Video", "Best", "MP4", ""}
+	d := download{Link: "https://example.org/test", Folder: out, Media: "Video", Quality: "Best", Format: "MP4"}
 	if err := d.run(t.Context(), func(ytdlp.Progress) {}); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestMissingScratchParent(t *testing.T) {
 	for _, key := range []string{"TMPDIR", "TEMP", "TMP"} {
 		t.Setenv(key, filepath.Join(out, "gone"))
 	}
-	d := download{"https://example.org/test", out, "Video", "Best", "MP4", ""}
+	d := download{Link: "https://example.org/test", Folder: out, Media: "Video", Quality: "Best", Format: "MP4"}
 	if err := d.run(t.Context(), nil); err == nil {
 		t.Fatal("missing temporary root")
 	}

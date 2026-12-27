@@ -8,7 +8,7 @@ import (
 )
 
 func TestArgumentBoundary(t *testing.T) {
-	base := Request{"https://example.org/watch?v=a&list=b;id=$4#t=3", filepath.Join(t.TempDir(), "Music & video"), "Video", "Best", "MP4", ""}
+	base := Request{Link: "https://example.org/watch?v=a&list=b;id=$4#t=3", Folder: filepath.Join(t.TempDir(), "Music & video"), Media: "Video", Quality: "Best", Format: "MP4"}
 	args, err := base.Arguments("ffmpeg")
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestArgumentBoundary(t *testing.T) {
 }
 
 func TestArguments(t *testing.T) {
-	d := Request{"https://example.org/?a=1&b=2", filepath.Join(t.TempDir(), "my folder"), "Video", "1080p", "MP4", ""}
+	d := Request{Link: "https://example.org/?a=1&b=2", Folder: filepath.Join(t.TempDir(), "my folder"), Media: "Video", Quality: "1080p", Format: "MP4"}
 	args, err := d.Arguments("ffmpeg")
 	if err != nil || !slices.Contains(args, "bv*[height<=1080]+ba/b[height<=1080]") ||
 		slices.Contains(args, d.Folder) || args[slices.Index(args, "--paths")+1] != "." || !slices.Equal(args[len(args)-2:], []string{"--", d.Link}) {
@@ -106,6 +106,39 @@ func TestSubtitleArguments(t *testing.T) {
 		args, err = d.Arguments("ffmpeg")
 		if err != nil || strings.Contains(strings.Join(args, " "), "-sub") {
 			t.Errorf("unexpected subtitle request for %s: %v %v", media, args, err)
+		}
+	}
+}
+
+func TestCodecPreference(t *testing.T) {
+	d := Request{Link: "https://example.org/video", Folder: t.TempDir(), Media: "Video", Quality: "720p", Format: "MKV", Subtitles: "en"}
+	before, err := d.Arguments("ffmpeg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Codec = "Automatic"
+	args, err := d.Arguments("ffmpeg")
+	if err != nil || !slices.Equal(args, before) || slices.Contains(args, "-S") || slices.Contains(args, "--format-sort") {
+		t.Fatal("Automatic changed the existing selection", args, err)
+	}
+	for _, name := range []string{"Compatibility", "Highest bitrate", "Efficiency"} {
+		d.Codec = name
+		args, err := d.Arguments("ffmpeg")
+		if err != nil || !slices.Contains(args, "bv*[height<=720]+ba/b[height<=720]") ||
+			!slices.Contains(args, "--embed-subs") || !slices.Contains(args, "mkv") ||
+			!slices.Equal(args[len(args)-2:], []string{"--", d.Link}) {
+			t.Fatal("codec changed the quality limit, container, subtitles or URL boundary", name, args, err)
+		}
+	}
+	d.Media, d.Format = "Audio", "Original"
+	args, err = d.Arguments("ffmpeg")
+	if err != nil || !slices.Contains(args, "bestaudio") || slices.Contains(args, "-S") || slices.Contains(args, "--format-sort") {
+		t.Fatal("video codec affected audio selection", args, err)
+	}
+	for _, bad := range []string{"--exec", "Quality", "res,br", "Automatic\n--help"} {
+		d.Codec = bad
+		if _, err := d.Arguments("ffmpeg"); err == nil {
+			t.Errorf("accepted unknown codec preference %q", bad)
 		}
 	}
 }

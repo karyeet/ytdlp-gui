@@ -12,16 +12,33 @@ import (
 
 var MediaTypes = []string{"Video", "Audio"}
 var Qualities = []string{"Best", "2160p", "1440p", "1080p", "720p", "480p", "360p"}
+var CodecFormats = []string{"Automatic", "Highest bitrate", "Compatibility", "Efficiency"}
 var VideoFormats = []string{"MP4", "MKV"}
 var AudioFormats = []string{"Original", "MP3", "M4A"}
 
 type Request struct {
+	Codec                                string // Empty in queues saved before codec preferences were available.
 	Link, Folder, Media, Quality, Format string
 	Subtitles                            string // Comma-separated language tags, empty for no subtitles.
 }
 
 // Arguments validates the request and terminates option parsing before the URL.
 func (d Request) Arguments(ffmpeg string) ([]string, error) {
+	// Rank streams within the best available resolution under the quality cap.
+	// Sorting keeps other codecs available when a site lacks the preferred one.
+	var order string
+	switch d.Codec {
+	case "", "Automatic":
+	case "Highest bitrate":
+		order = "res,br"
+	case "Compatibility":
+		order = "res,vcodec:h264,acodec:aac"
+	case "Efficiency":
+		order = "res,vcodec:av1,acodec:opus"
+	default:
+		return nil, errors.New("Invalid codec preference.")
+	}
+
 	formats := VideoFormats
 	if d.Media == "Audio" {
 		formats = AudioFormats
@@ -57,6 +74,9 @@ func (d Request) Arguments(ffmpeg string) ([]string, error) {
 		if d.Quality != "Best" {
 			cap := "[height<=" + strings.TrimSuffix(d.Quality, "p") + "]"
 			args = append(args, "-f", "bv*"+cap+"+ba/b"+cap)
+		}
+		if order != "" {
+			args = append(args, "--format-sort", order)
 		}
 		format := strings.ToLower(d.Format)
 		args = append(args, "--merge-output-format", format, "--remux-video", format)

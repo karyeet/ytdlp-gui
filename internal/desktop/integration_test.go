@@ -73,7 +73,7 @@ func TestLocalDownload(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	d := download{server.URL + "/watch", t.TempDir(), "Video", "Best", "MP4", "en"}
+	d := download{Link: server.URL + "/watch", Folder: t.TempDir(), Media: "Video", Quality: "Best", Format: "MP4", Subtitles: "en"}
 	if runtime.GOOS == "windows" {
 		embeddedFixture(t, payload, "video/mp4", "mp4")
 	}
@@ -210,6 +210,11 @@ func embeddedFixture(t *testing.T, data []byte, kind, ext string) {
 		fixture["vcodec"] = "none"
 		fixture["acodec"] = "pcm_s16le"
 	}
+	loadFixture(t, fixture)
+}
+
+func loadFixture(t *testing.T, fixture map[string]any) {
+	t.Helper()
 	raw, err := json.Marshal(fixture)
 	if err != nil {
 		t.Fatal(err)
@@ -270,6 +275,62 @@ func TestEmbeddedSubtitles(t *testing.T) {
 			if err != nil || !slices.Equal(got, tc.want) {
 				t.Fatalf("subtitle languages %q, want %v: %v", out, tc.want, err)
 			}
+		})
+	}
+}
+
+// Let the packaged yt-dlp choose between distinguishable local streams.
+// The payload identifies what reached the final file, independent of CLI syntax.
+func TestDesktopCodecFormats(t *testing.T) {
+	usePackagedTools(t)
+	stream := func(id, video, audio string, height, rate int) map[string]any {
+		return map[string]any{
+			"format_id": id, "vcodec": video, "acodec": audio, "height": height, "tbr": rate, "ext": "mp4",
+			"url": "data:video/mp4;base64," + base64.StdEncoding.EncodeToString([]byte(id)),
+		}
+	}
+	// A site may give its AVC stream a higher quality rank than VP9.
+	// Efficiency should still prefer VP9 at the same resolution.
+	rankedAVC := stream("ranked", "avc1", "mp4a", 1080, 3400)
+	rankedAVC["quality"] = 5
+	ranked := []map[string]any{rankedAVC, stream("vp9", "vp9", "opus", 1080, 2200)}
+	audioChoices := []map[string]any{
+		stream("aac", "avc1", "mp4a.40.2", 1080, 2300),
+		stream("opus", "avc1", "opus", 1080, 2300),
+	}
+	choices := []map[string]any{
+		stream("avc", "avc1.640028", "mp4a.40.2", 1080, 3000),
+		stream("hevc", "hev1", "mp4a.40.2", 1080, 6000),
+		stream("vp9", "vp9", "opus", 1080, 2200),
+		stream("av1", "av01", "opus", 1080, 1500),
+		stream("low", "avc1", "mp4a.40.2", 720, 7000),
+	}
+	for _, tc := range []struct {
+		mode, quality, want string
+		formats             []map[string]any
+	}{
+		{"Automatic", "Best", "av1", choices},
+		{"Highest bitrate", "Best", "hevc", choices},
+		{"Compatibility", "Best", "avc", choices},
+		{"Compatibility", "Best", "aac", audioChoices},
+		{"Efficiency", "Best", "opus", audioChoices},
+		{"Efficiency", "Best", "av1", choices},
+		{"Efficiency", "Best", "vp9", choices[:3]},
+		{"Automatic", "Best", "ranked", ranked},
+		{"Efficiency", "Best", "vp9", ranked},
+		{"Compatibility", "Best", "vp9", choices[2:3]},
+		{"Highest bitrate", "720p", "low", choices},
+	} {
+		t.Run(tc.mode+"/"+tc.want, func(t *testing.T) {
+			loadFixture(t, map[string]any{
+				"extractor": "generic", "extractor_key": "Generic", "id": "test", "title": "Test", "formats": tc.formats,
+			})
+			w, finish := downloadWindow(t)
+			w.codec.SetSelected(tc.mode)
+			w.quality.SetSelected(tc.quality)
+			submitLink(t, w)
+			finish()
+			checkFile(t, w.jobs[0].file, tc.want)
 		})
 	}
 }

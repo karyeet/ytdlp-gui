@@ -246,7 +246,7 @@ func TestDeleteNumberedDownload(t *testing.T) {
 					t.Fatal(err)
 				}
 				j := &item{id: newID(), state: completed, title: title,
-					download: download{"https://example.org/watch", root, "Video", "Best", "MP4", ""}}
+					download: download{Link: "https://example.org/watch", Folder: root, Media: "Video", Quality: "Best", Format: "MP4"}}
 				j.update(p)
 				w.jobs = append(w.jobs, j)
 			}

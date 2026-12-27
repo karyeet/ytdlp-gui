@@ -22,6 +22,11 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.quality = widget.NewSelect(ytdlp.Qualities, nil)
 	w.quality.SetSelectedIndex(0)
 	w.format = widget.NewSelect(ytdlp.VideoFormats, nil)
+	w.codec = widget.NewSelect(ytdlp.CodecFormats, nil)
+	w.codec.PlaceHolder = "Highest bitrate"
+	w.codec.SetSelectedIndex(0)
+	w.codec.SetSelected(w.app.Preferences().String("codec"))
+	w.codec.OnChanged = func(value string) { w.app.Preferences().SetString("codec", value) }
 	w.subtitles = widget.NewSelect([]string{"None", "Languages"}, nil)
 	w.subtitles.PlaceHolder = "Languages"
 	w.subtitles.OnChanged = w.selectSubtitles
@@ -29,10 +34,12 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.media = widget.NewSelect(ytdlp.MediaTypes, func(media string) {
 		if media == "Audio" {
 			w.quality.Disable()
+			w.codec.Disable()
 			w.subtitles.Disable()
 			w.format.Options = ytdlp.AudioFormats
 		} else {
 			w.quality.Enable()
+			w.codec.Enable()
 			w.subtitles.Enable()
 			w.format.Options = ytdlp.VideoFormats
 		}

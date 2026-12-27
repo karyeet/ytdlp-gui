@@ -111,8 +111,10 @@ func (w *window) filters() fyne.CanvasObject {
 		w.saveQueue()
 		w.refresh()
 	})
-	options := container.NewHBox(caption("Parallel downloads"), limitBox, w.retryDefault, layout.NewSpacer(), w.count, search, order, clear)
-	return container.NewPadded(container.NewVBox(options, w.search, tabs))
+	options := container.NewHBox(caption("Parallel downloads"), limitBox, w.retryDefault,
+		caption("Codec Format"), w.codec, layout.NewSpacer(), clear)
+	filters := container.NewHBox(tabs, layout.NewSpacer(), w.count, search, order)
+	return container.NewPadded(container.NewVBox(options, w.search, filters))
 }
 
 func (j *item) matches(filter string) bool {

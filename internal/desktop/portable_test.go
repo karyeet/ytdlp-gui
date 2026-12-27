@@ -67,7 +67,7 @@ func TestPortableStorage(t *testing.T) {
 	if path := w.app.Preferences().String("folder"); path != "Movies" {
 		t.Fatal("absolute portable preference", path)
 	}
-	d := download{"https://example.org", w.folder, "Video", "Best", "MP4", ""}
+	d := download{Link: "https://example.org", Folder: w.folder, Media: "Video", Quality: "Best", Format: "MP4"}
 	w.jobs = queue{{id: newID(), download: d, state: completed, file: filepath.Join(w.folder, "test.mp4")}, {id: newID(), download: d, state: paused}}
 	w.jobs[1].Folder = external
 	w.saveQueue()

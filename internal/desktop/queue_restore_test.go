@@ -166,7 +166,7 @@ func TestRestartQueue(t *testing.T) {
 		t.Fatal("two writers opened the queue")
 	}
 	enterLimit(w, "25")
-	d := download{"https://example.org/watch?v=1", t.TempDir(), "Video", "720p", "MKV", "en, fr"}
+	d := download{Link: "https://example.org/watch?v=1", Folder: t.TempDir(), Media: "Video", Quality: "720p", Format: "MKV", Subtitles: "en, fr"}
 	done := savedDownload(t)
 	done.id = newID()
 	d.Folder = done.Folder
@@ -338,7 +338,7 @@ func TestPartialSafety(t *testing.T) {
 	if err := localfs.PrepareWork(work); err != nil {
 		t.Fatal(err)
 	}
-	d := download{"https://example.org", root, "Video", "Best", "MP4", ""}
+	d := download{Link: "https://example.org", Folder: root, Media: "Video", Quality: "Best", Format: "MP4"}
 	if d.runWithWork(t.Context(), work, nil) == nil {
 		t.Fatal("cache as destination")
 	}

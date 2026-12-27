@@ -82,6 +82,7 @@ type savedItem struct {
 	Attempts                                            int
 	RetryAt                                             int64
 	ID, Link, Folder, Media, Quality, Format, Subtitles string
+	Codec                                               string `json:",omitempty"`
 	State                                               state
 	Title, Status, File, Identity                       string
 	Bytes                                               int64
@@ -121,7 +122,7 @@ func (w *window) saveQueue() {
 		}
 		q.Jobs = append(q.Jobs, savedItem{
 			Retry: j.retry, Attempts: j.attempts, RetryAt: j.retryAt,
-			ID: j.id, Link: j.Link, Folder: storedPath(j.Folder), Media: j.Media, Quality: j.Quality, Format: j.Format, Subtitles: j.Subtitles,
+			ID: j.id, Link: j.Link, Folder: storedPath(j.Folder), Media: j.Media, Quality: j.Quality, Format: j.Format, Subtitles: j.Subtitles, Codec: j.Codec,
 			State: j.state, Title: j.title, Status: j.status, File: storedPath(j.file), Identity: j.identity, Bytes: j.bytes, Meta: j.meta, Thumbnail: j.thumbnail,
 		})
 	}
@@ -148,7 +149,8 @@ func (s *queueStore) load() (queue, int, error) {
 	seen := map[string]bool{}
 	for _, v := range q.Jobs {
 		v.Folder, v.File = restorePath(v.Folder), restorePath(v.File)
-		d := download{v.Link, v.Folder, v.Media, v.Quality, v.Format, v.Subtitles}
+		d := download{Link: v.Link, Folder: v.Folder, Media: v.Media, Quality: v.Quality,
+			Format: v.Format, Subtitles: v.Subtitles, Codec: v.Codec}
 		if _, err := ytdlp.Request(d).Arguments("ffmpeg"); err != nil || !jobID.MatchString(v.ID) || seen[v.ID] || v.State < waiting || v.State > retrying || v.Attempts < 0 || v.Attempts > maxRetries ||
 			(v.State == retrying && (!v.Retry || v.Attempts == 0 || v.RetryAt <= 0)) ||
 			(v.State == completed && !validate.OutputPath(d.Folder, v.File)) {

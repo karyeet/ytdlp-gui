@@ -22,6 +22,7 @@ type window struct {
 	app                               fyne.App
 	win                               fyne.Window
 	media, quality, format, subtitles *widget.Select
+	codec                             *widget.Select
 	subtitleLanguages                 string
 	folder                            string
 	folderButton                      *widget.Button
