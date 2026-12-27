@@ -30,7 +30,7 @@ func TestDownloadWindow(t *testing.T) {
 		{download: download{Media: "Video", Format: "MP4"}, title: "Mountain trails in the evening", state: completed, cover: sampleCover(1), meta: ytdlp.Metadata{Duration: "16:13", Height: 1080, FPS: 30, Uploader: "Field Notes"}, bytes: 87700000},
 		{download: download{Media: "Audio", Format: "MP3"}, title: "Studio session · live mix", state: completed, cover: sampleCover(2), meta: ytdlp.Metadata{Duration: "01:36", Uploader: "Room Sessions"}, bytes: 13600000},
 		{download: download{Media: "Video", Format: "MKV"}, title: "Across the northern coast", state: completed, cover: sampleCover(3), meta: ytdlp.Metadata{Duration: "24:07", Height: 1440, FPS: 60, Uploader: "Field Notes"}, bytes: 204000000},
-		{download: download{Media: "Video", Format: "MP4"}, title: "Sunrise over the foothills", state: active, cover: sampleCover(4), meta: ytdlp.Metadata{Duration: "07:42", Height: 1080, FPS: 30, Uploader: "Weekend Walks"}, status: "42.1% | 4.2 MiB/s | ETA 00:18"},
+		{download: download{Media: "Video", Format: "MP4"}, title: "Sunrise over the foothills", state: active, cover: sampleCover(4), meta: ytdlp.Metadata{Duration: "07:42", Height: 1080, FPS: 30, Uploader: "Weekend Walks"}, status: "42.1% | 4.2 MiB/s | ETA 00:18 | 57.6MB/136.8MB"},
 	}
 	w.entry.SetText("https://example.org/watch?v=foothills")
 	w.refresh()

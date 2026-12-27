@@ -235,8 +235,9 @@ transfer:
 			}
 		}
 	}
-	if j.state != active || !strings.Contains(test.RenderToMarkup(w.win.Canvas()), "ETA") {
-		t.Fatal("no visible speed and ETA during the throttled download", j.status)
+	markup := test.RenderToMarkup(w.win.Canvas())
+	if j.state != active || !strings.Contains(markup, "ETA") || !strings.Contains(markup, "/2.1MB") {
+		t.Fatal("missing speed, ETA or total size during the throttled download", j.status)
 	}
 	test.Tap(button(t, w.list, "Pause"))
 	for w.jobs.busy() {

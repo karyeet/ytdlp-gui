@@ -3,6 +3,7 @@ package ytdlp
 import (
 	"fmt"
 	"math"
+	"strconv"
 )
 
 type transferSample struct {
@@ -66,7 +67,25 @@ func (m *transferMeter) status(p transferSample) string {
 			text += fmt.Sprintf("%02d:%02d", n/60%60, n%60)
 		}
 	}
+	if total > 0 && p.Downloaded >= 0 && p.Downloaded <= total {
+		prefix := ""
+		if p.Total <= 0 {
+			prefix = "~"
+		}
+		text += " | " + compactSize(p.Downloaded) + "/" + prefix + compactSize(total)
+	}
 	return text
+}
+
+// Use decimal units like the saved file size, keeping the existing binary speed units.
+func compactSize(bytes float64) string {
+	units := [...]string{"B", "KB", "MB", "GB", "TB", "PB", "EB"}
+	i := 0
+	for bytes >= 1000 && i < len(units)-1 {
+		bytes /= 1000
+		i++
+	}
+	return strconv.FormatFloat(math.Round(bytes*100)/100, 'f', -1, 64) + units[i]
 }
 
 func transferSize(bytes float64) string {

@@ -56,6 +56,10 @@ func (r *row) CreateRenderer() fyne.WidgetRenderer {
 
 func (j *item) description() string {
 	fields := []string{}
+	// Keep progress visible when long metadata is truncated on narrow windows.
+	if j.state == active {
+		fields = append(fields, j.status)
+	}
 	if j.state == retrying {
 		fields = append(fields, fmt.Sprintf("Retry %d/%d at %s", j.attempts, maxRetries, time.UnixMilli(j.retryAt).Format("15:04:05")))
 	}
@@ -83,7 +87,7 @@ func (j *item) description() string {
 	if j.meta.Uploader != "" {
 		fields = append(fields, j.meta.Uploader)
 	}
-	if j.state != completed || j.status == "File missing or changed" {
+	if j.state != active && (j.state != completed || j.status == "File missing or changed") {
 		fields = append(fields, j.status)
 	}
 	return strings.Join(fields, "  ·  ")

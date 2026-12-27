@@ -110,6 +110,23 @@ func TestRowMetadata(t *testing.T) {
 	}
 }
 
+func TestProgressFitsBesideLongMetadata(t *testing.T) {
+	w := desktop(t)
+	w.win.Resize(fyne.NewSize(800, 540))
+	j := &item{state: active, title: "Video", download: download{Media: "Video", Format: "MP4"}, meta: ytdlp.Metadata{
+		Duration: "1:43:04", Height: 1040, FPS: 24, Uploader: strings.Repeat("Long uploader ", 20),
+	}}
+	_, err := ytdlp.ReadProgress(strings.NewReader(`transfer:{"downloaded_bytes":400000000,"total_bytes":1400000000,"speed":1000000}`), j.update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.jobs = queue{j}
+	w.refresh()
+	if !strings.Contains(test.RenderToMarkup(w.win.Canvas()), "ETA 16:40 | 400MB/1.4GB") {
+		t.Fatal("download size is clipped", j.description())
+	}
+}
+
 func TestArtwork(t *testing.T) {
 	dir := t.TempDir()
 	if loadCover(dir) != nil {
