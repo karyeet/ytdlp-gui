@@ -150,13 +150,8 @@ func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, bin, dir string
 	case readErr != nil:
 		return readErr
 	case err != nil && failure != "":
-		if strings.Contains(failure, "Requested format is not available") && d.Media == "Video" {
-			switch d.Codec {
-			case "Compatibility":
-				return errCompatibility
-			case "Efficiency":
-				return errEfficiency
-			}
+		if d.Media == "Video" && d.Codec == "Efficiency" && strings.Contains(failure, "Requested format is not available") {
+			return errEfficiency
 		}
 		return downloadFailure(failure)
 	case err != nil:

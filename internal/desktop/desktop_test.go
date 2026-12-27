@@ -316,7 +316,7 @@ func TestCodecContainerControls(t *testing.T) {
 	w := desktop(t)
 	w.format.SetSelected("MKV")
 	for _, tc := range []struct{ codec, format string }{
-		{"Compatibility", "MP4"}, {"Efficiency", "Auto"}, {"Highest bitrate", "Auto"},
+		{"Compatibility", "Auto"}, {"Efficiency", "Auto"}, {"Highest bitrate", "Auto"},
 	} {
 		w.codec.SetSelected(tc.codec)
 		if !w.format.Disabled() || w.format.Selected != tc.format {
@@ -363,7 +363,7 @@ func TestQueueCodecFormat(t *testing.T) {
 			t.Errorf("job %d lost format %q before or after restart", i, want)
 		}
 	}
-	if restored[1].Format != "Auto" || restored[3].Format != "MP4" {
+	if restored[1].Format != "Auto" || restored[3].Format != "Auto" {
 		t.Fatal("incorrect containers after restart")
 	}
 	w.jobs[1].Codec = "--exec"

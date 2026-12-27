@@ -315,6 +315,18 @@ func TestDesktopCodecFormats(t *testing.T) {
 		{"Highest bitrate", "1080p", "low", append(choices, stream("big", "vp9", "opus", 2160, 9000))},
 		{"Compatibility", "Best", "avc", choices},
 		{"Compatibility", "Best", "aac", audioChoices},
+		{"Compatibility", "Best", "opus", []map[string]any{audioChoices[1], choices[1], choices[2]}},
+		{"Compatibility", "Best", "hevc", choices[1:4]},
+		{"Compatibility", "Best", "hevc-opus", []map[string]any{stream("hevc-opus", "hev1", "opus", 720, 2300), choices[2]}},
+		{"Compatibility", "Best", "unknown", []map[string]any{{"vcodec": "unknown", "acodec": "unknown", "height": 720, "ext": "mp4", "url": "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(codecSample("unknown", "avc1", "mp4a"))}}},
+		{"Compatibility", "Best", "vp9", choices[2:4]},
+		{"Compatibility", "Best", "av1", choices[3:4]},
+		{"Compatibility", "720p", "vp9", []map[string]any{choices[0], stream("vp9", "vp09.00.41.08", "mp4a", 720, 2500)}},
+		{"Compatibility", "Best", "opus", []map[string]any{
+			stream("opus", "avc1.640028", "none", 1080, 3400),
+			stream("opus-audio", "none", "opus", 0, 140),
+			choices[1],
+		}},
 		{"Efficiency", "Best", "av1", choices},
 		{"Efficiency", "Best", "vp9", choices[:3]},
 		{"Automatic", "Best", "ranked", ranked},
@@ -355,6 +367,17 @@ func TestDesktopCodecFormats(t *testing.T) {
 					t.Fatalf("expected H.264 and AAC: %q %v", out, err)
 				}
 			}
+			if tc.want == "hevc-opus" {
+				ext = ".mkv"
+			}
+			if tc.want == "opus" {
+				ext = ".mkv"
+				probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", file)
+				out, err := probe.Output()
+				if err != nil || !slices.Equal(strings.Fields(string(out)), []string{"h264", "opus"}) {
+					t.Fatalf("expected original H.264 and Opus: %q %v", out, err)
+				}
+			}
 			if tc.want == "vp9" {
 				ext = ".mkv"
 				probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name:format=format_name", "-of", "csv=p=0", file)
@@ -370,26 +393,32 @@ func TestDesktopCodecFormats(t *testing.T) {
 	}
 }
 
-func TestDesktopVP9Subtitles(t *testing.T) {
+func TestDesktopCodecSubtitles(t *testing.T) {
 	usePackagedTools(t)
-	for _, mode := range []string{"Highest bitrate", "Efficiency"} {
-		t.Run(mode, func(t *testing.T) {
-			data := codecSample("vp9", "vp09", "mp4a")
+	for _, tc := range []struct{ mode, id, video, audio, want string }{
+		{"Highest bitrate", "vp9", "vp09", "mp4a", "matroska vp9 aac subrip"},
+		{"Efficiency", "vp9", "vp09", "mp4a", "matroska vp9 aac subrip"},
+		{"Compatibility", "vp9", "vp09", "mp4a", "matroska vp9 aac subrip"},
+		{"Compatibility", "clean", "avc1", "mp4a", "mp4 h264 aac mov_text"},
+		{"Compatibility", "opus", "avc1", "opus", "matroska h264 opus subrip"},
+	} {
+		t.Run(tc.mode+"/"+tc.id, func(t *testing.T) {
+			data := codecSample(tc.id, tc.video, tc.audio)
 			loadFixture(t, map[string]any{
 				"extractor": "generic", "extractor_key": "Generic", "id": "subtitles", "title": "Embedded", "ext": "mp4",
-				"vcodec": "vp09.00.41.08", "acodec": "mp4a.40.2", "height": 360,
+				"vcodec": tc.video, "acodec": tc.audio, "height": 360,
 				"url":       "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(data),
 				"subtitles": map[string]any{"en": []map[string]string{{"ext": "srt", "data": "1\n00:00:00,000 --> 00:00:00,750\nHello\n\n"}}},
 			})
 			w, finish := downloadWindow(t)
-			w.codec.SetSelected(mode)
+			w.codec.SetSelected(tc.mode)
 			selectLanguages(t, w, "en")
 			submitLink(t, w)
 			finish()
 			path := w.jobs[0].file
 			probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name:stream_tags=language:format=format_name", "-of", "csv=p=0", path)
 			out, err := probe.Output()
-			for _, want := range []string{"matroska", "vp9", "aac", "subrip", "eng"} {
+			for _, want := range strings.Fields(tc.want + " eng") {
 				if err != nil || !strings.Contains(string(out), want) {
 					t.Fatalf("expected %s in saved video: %q, %v", want, out, err)
 				}
@@ -401,8 +430,6 @@ func TestDesktopVP9Subtitles(t *testing.T) {
 func TestDesktopMissingCodec(t *testing.T) {
 	usePackagedTools(t)
 	for _, tc := range []struct{ mode, video, audio, want string }{
-		{"Compatibility", "vp09.00.10.08", "mp4a.40.2", "H.264"},
-		{"Compatibility", "avc1", "opus", "AAC"},
 		{"Efficiency", "h264", "aac", "AV1"},
 	} {
 		t.Run(tc.mode+"/"+tc.video, func(t *testing.T) {

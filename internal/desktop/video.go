@@ -17,10 +17,7 @@ import (
 	"github.com/karyeet/ytdlp-gui/internal/ytdlp"
 )
 
-var (
-	errCompatibility = errors.New("Compatibility requires H.264 video and AAC audio. Try another quality or codec setting.")
-	errEfficiency    = errors.New("Efficiency requires AV1 or VP9 video. Try another quality or codec setting.")
-)
+var errEfficiency = errors.New("Efficiency requires AV1 or VP9 video. Try another quality or codec setting.")
 
 // Run only the verified tools in the same private scratch directory and
 // sandbox as the download. Never pass a remote URL to a media tool.
@@ -50,14 +47,13 @@ type videoInfo struct {
 
 func (d download) finishVideo(ctx context.Context, bin, dir, path string) (string, error) {
 	ext := strings.ToLower(filepath.Ext(path))
-	preset := ytdlp.VideoContainer(d.Codec)
-	if preset == "" {
+	if !ytdlp.AutoContainer(d.Codec) {
 		if ext != "."+strings.ToLower(d.Format) {
 			return "", fmt.Errorf("Expected %s video. The file was not saved.", d.Format)
 		}
 		return path, nil
 	}
-	if !validate.OutputPath(dir, path) || (ext != ".mp4" && (preset != "Auto" || ext != ".mkv")) {
+	if !validate.OutputPath(dir, path) || (ext != ".mp4" && ext != ".mkv") {
 		return "", errors.New("Invalid video output path.")
 	}
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
@@ -75,55 +71,51 @@ func (d download) finishVideo(ctx context.Context, bin, dir, path string) (strin
 	if json.Unmarshal(data, &info) != nil || !slices.Contains(strings.Split(info.Format.Name, ","), container) {
 		return "", errors.New("Unexpected video container.")
 	}
-	remux, err := info.check(d.Codec)
+	needsMKV, err := info.check(d.Codec)
 	if err != nil {
 		return "", err
 	}
-	if !remux || ext == ".mkv" {
+	// MP4 may already contain VP9. Conversely a compatible source may
+	// have been staged as MKV for subtitle embedding. Copy both media tracks.
+	target, subtitle := ".mkv", "srt"
+	if !needsMKV {
+		if d.Codec != "Compatibility" {
+			return path, nil
+		}
+		target, subtitle = ".mp4", "mov_text"
+	}
+	if target == ext {
 		return path, nil
 	}
-
-	// A site can supply VP9 already inside MP4. yt-dlp's merge format
-	// only applies to separate tracks. Copy the streams without quality loss.
-	dest := strings.TrimSuffix(path, filepath.Ext(path)) + ".mkv"
+	dest := strings.TrimSuffix(path, filepath.Ext(path)) + target
 	_, err = mediaTool(ctx, bin, dir, "ffmpeg", "-nostdin", "-v", "error", "-n", "-i", path,
-		"-map", "0:v", "-map", "0:a?", "-map", "0:s?", "-c", "copy", "-c:s", "srt", dest)
+		"-map", "0:v", "-map", "0:a?", "-map", "0:s?", "-c", "copy", "-c:s", subtitle, dest)
 	if err != nil {
-		return "", fmt.Errorf("Could not remux video to MKV: %w", err)
+		return "", fmt.Errorf("Could not remux video to %s: %w", strings.ToUpper(target[1:]), err)
 	}
 	return dest, nil
 }
 
 func (info videoInfo) check(mode string) (bool, error) {
-	var video, audio, remux bool
+	var video, needsMKV bool
 	for _, track := range info.Streams {
 		switch track.Kind {
 		case "video":
 			video = true
-			if mode == "Compatibility" && track.Codec != "h264" {
-				return false, errCompatibility
-			}
 			if mode == "Efficiency" && track.Codec != "av1" && track.Codec != "vp9" {
 				return false, errEfficiency
 			}
 			if track.Codec != "h264" && track.Codec != "hevc" && track.Codec != "av1" {
-				remux = true
+				needsMKV = true
 			}
 		case "audio":
-			audio = true
 			if track.Codec != "aac" {
-				if mode == "Compatibility" {
-					return false, errCompatibility
-				}
-				remux = true
+				needsMKV = true
 			}
 		}
 	}
 	if !video {
 		return false, errors.New("Downloaded file has no video track.")
 	}
-	if mode == "Compatibility" && !audio {
-		return false, errCompatibility
-	}
-	return remux, nil
+	return needsMKV, nil
 }

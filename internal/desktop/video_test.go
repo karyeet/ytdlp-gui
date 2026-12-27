@@ -24,9 +24,13 @@ func TestPresetVideoFiles(t *testing.T) {
 	t.Cleanup(func() { mediaTool = old })
 	for _, tc := range []struct{ mode, video, audio, want string }{
 		{"Compatibility", "h264", "aac", ".mp4"},
-		{"Compatibility", "h264", "opus", ""},
-		{"Compatibility", "h264", "", ""},
-		{"Compatibility", "vp9", "aac", ""},
+		{"Compatibility", "h264", "opus", ".mkv"},
+		{"Compatibility", "h264", "", ".mp4"},
+		{"Compatibility", "vp9", "aac", ".mkv"},
+		{"Compatibility", "hevc", "aac", ".mp4"},
+		{"Compatibility", "hevc", "opus", ".mkv"},
+		{"Compatibility", "av1", "aac", ".mp4"},
+		{"Compatibility", "mpeg4", "mp3", ".mkv"},
 		{"Compatibility", "", "aac", ""},
 		{"Efficiency", "av1", "aac", ".mp4"},
 		{"Efficiency", "av1", "opus", ".mkv"},
@@ -48,7 +52,7 @@ func TestPresetVideoFiles(t *testing.T) {
 				if name == "ffprobe" {
 					return probeFixture(tc.video, tc.audio), nil
 				}
-				if name != "ffmpeg" || !slices.Contains(args, "copy") || !slices.Contains(args, "-n") || args[len(args)-1] != strings.TrimSuffix(file, ".mp4")+".mkv" {
+				if name != "ffmpeg" || !slices.Contains(args, "copy") || slices.Contains(args, "-c:a") || slices.Contains(args, "-c:v") || !slices.Contains(args, "-n") || args[len(args)-1] != strings.TrimSuffix(file, ".mp4")+".mkv" {
 					t.Fatal(name, args)
 				}
 				remuxed = true
@@ -113,6 +117,38 @@ func TestPresetFailures(t *testing.T) {
 	}
 }
 
+func TestCompatibilityMatroskaInput(t *testing.T) {
+	old := mediaTool
+	t.Cleanup(func() { mediaTool = old })
+	work := t.TempDir()
+	input := filepath.Join(work, "movie.mkv")
+	if err := os.WriteFile(input, []byte("video"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, audio := range []string{"aac", "opus"} {
+		t.Run(audio, func(t *testing.T) {
+			mediaTool = func(_ context.Context, _, _, name string, args ...string) ([]byte, error) {
+				if name == "ffprobe" {
+					return []byte(strings.Replace(string(probeFixture("h264", audio)), "mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm", 1)), nil
+				}
+				if audio != "aac" || !slices.Contains(args, "mov_text") || !slices.Contains(args, "copy") || slices.Contains(args, "-c:a") {
+					t.Fatal("unexpected conversion", args)
+				}
+				return nil, nil
+			}
+			d := download{Codec: "Compatibility", Media: "Video", Format: "MP4"}
+			file, err := d.finishVideo(t.Context(), "bin", work, input)
+			want := input
+			if audio == "aac" {
+				want = filepath.Join(work, "movie.mp4")
+			}
+			if err != nil || file != want {
+				t.Fatalf("wanted %s, got %s: %v", want, file, err)
+			}
+		})
+	}
+}
+
 func TestPresetRunner(t *testing.T) {
 	path := stubTool(t, "save")
 	bin := filepath.Dir(path)
@@ -156,7 +192,7 @@ func TestPresetRunner(t *testing.T) {
 		d.Format = "MP4"
 		err := d.run(t.Context(), func(ytdlp.Progress) {})
 		var failure downloadFailure
-		if err == nil || errors.As(err, &failure) != (mode == "Highest bitrate") {
+		if err == nil || errors.As(err, &failure) != (mode != "Efficiency") {
 			t.Fatal(mode, err)
 		}
 	}

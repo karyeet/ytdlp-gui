@@ -129,10 +129,7 @@ func TestCodecPreference(t *testing.T) {
 			!slices.Equal(args[len(args)-2:], []string{"--", d.Link}) {
 			t.Fatal("codec changed the quality limit, container, subtitles or URL boundary", name, args, err)
 		}
-		if name == "Compatibility" && (!slices.Contains(args, "mp4") || slices.Contains(args, "mkv")) {
-			t.Error("old MKV queue entry must still produce MP4")
-		}
-		if name != "Compatibility" && args[slices.Index(args, "--remux-video")+1] != "mkv" {
+		if args[slices.Index(args, "--remux-video")+1] != "mkv" {
 			t.Error("embed subtitles directly in MKV for adaptive containers")
 		}
 	}
@@ -140,7 +137,7 @@ func TestCodecPreference(t *testing.T) {
 	for _, codec := range []string{"Automatic", "Compatibility", "Efficiency", "Highest bitrate"} {
 		d.Codec = codec
 		_, err := d.Arguments("ffmpeg")
-		if (err == nil) != (codec == "Efficiency" || codec == "Highest bitrate") {
+		if (err == nil) != (codec != "Automatic") {
 			t.Errorf("Auto container with %s: %v", codec, err)
 		}
 	}

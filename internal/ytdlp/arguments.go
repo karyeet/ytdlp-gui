@@ -27,7 +27,7 @@ func (d Request) Arguments(ffmpeg string) ([]string, error) {
 	if d.Codec != "" && !slices.Contains(CodecFormats, d.Codec) {
 		return nil, errors.New("Invalid codec preference.")
 	}
-	validFormat := slices.Contains(VideoFormats, d.Format) || (d.Format == "Auto" && VideoContainer(d.Codec) == "Auto")
+	validFormat := slices.Contains(VideoFormats, d.Format) || (d.Format == "Auto" && AutoContainer(d.Codec))
 	if d.Media == "Audio" {
 		validFormat = slices.Contains(AudioFormats, d.Format)
 	}

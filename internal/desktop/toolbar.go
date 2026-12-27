@@ -79,8 +79,8 @@ func (w *window) updateFormat() {
 	w.format.Options = ytdlp.VideoFormats
 	if w.media.Selected == "Audio" {
 		w.format.Options = ytdlp.AudioFormats
-	} else if fixed := ytdlp.VideoContainer(w.codec.Selected); fixed != "" {
-		w.format.Options = []string{fixed}
+	} else if ytdlp.AutoContainer(w.codec.Selected) {
+		w.format.Options = []string{"Auto"}
 		w.format.Disable()
 	}
 	w.format.SetSelectedIndex(0)
