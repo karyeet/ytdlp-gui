@@ -26,7 +26,10 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.codec.PlaceHolder = "Highest bitrate"
 	w.codec.SetSelectedIndex(0)
 	w.codec.SetSelected(w.app.Preferences().String("codec"))
-	w.codec.OnChanged = func(value string) { w.app.Preferences().SetString("codec", value) }
+	w.codec.OnChanged = func(value string) {
+		w.app.Preferences().SetString("codec", value)
+		w.updateFormat()
+	}
 	w.subtitles = widget.NewSelect([]string{"None", "Languages"}, nil)
 	w.subtitles.PlaceHolder = "Languages"
 	w.subtitles.OnChanged = w.selectSubtitles
@@ -36,15 +39,12 @@ func (w *window) toolbar() fyne.CanvasObject {
 			w.quality.Disable()
 			w.codec.Disable()
 			w.subtitles.Disable()
-			w.format.Options = ytdlp.AudioFormats
 		} else {
 			w.quality.Enable()
 			w.codec.Enable()
 			w.subtitles.Enable()
-			w.format.Options = ytdlp.VideoFormats
 		}
-		w.format.SetSelectedIndex(0)
-		w.format.Refresh()
+		w.updateFormat()
 	})
 	w.media.PlaceHolder = "Video"
 	w.quality.PlaceHolder = "2160p"
@@ -72,4 +72,17 @@ func caption(text string) *widget.Label {
 	label := widget.NewLabel(text)
 	label.Importance = widget.LowImportance
 	return label
+}
+
+func (w *window) updateFormat() {
+	w.format.Enable()
+	w.format.Options = ytdlp.VideoFormats
+	if w.media.Selected == "Audio" {
+		w.format.Options = ytdlp.AudioFormats
+	} else if fixed := ytdlp.VideoContainer(w.codec.Selected); fixed != "" {
+		w.format.Options = []string{fixed}
+		w.format.Disable()
+	}
+	w.format.SetSelectedIndex(0)
+	w.format.Refresh()
 }

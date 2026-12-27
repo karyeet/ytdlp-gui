@@ -286,7 +286,7 @@ func TestDesktopCodecFormats(t *testing.T) {
 	stream := func(id, video, audio string, height, rate int) map[string]any {
 		return map[string]any{
 			"format_id": id, "vcodec": video, "acodec": audio, "height": height, "tbr": rate, "ext": "mp4",
-			"url": "data:video/mp4;base64," + base64.StdEncoding.EncodeToString([]byte(id)),
+			"url": "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(codecSample(id, video, audio)),
 		}
 	}
 	// A site may give its AVC stream a higher quality rank than VP9.
@@ -302,7 +302,7 @@ func TestDesktopCodecFormats(t *testing.T) {
 		stream("avc", "avc1.640028", "mp4a.40.2", 1080, 3000),
 		stream("hevc", "hev1", "mp4a.40.2", 1080, 6000),
 		stream("vp9", "vp9", "opus", 1080, 2200),
-		stream("av1", "av01", "opus", 1080, 1500),
+		stream("av1", "av01", "mp4a", 1080, 1500),
 		stream("low", "avc1", "mp4a.40.2", 720, 7000),
 	}
 	for _, tc := range []struct {
@@ -310,16 +310,28 @@ func TestDesktopCodecFormats(t *testing.T) {
 		formats             []map[string]any
 	}{
 		{"Automatic", "Best", "av1", choices},
-		{"Highest bitrate", "Best", "hevc", choices},
+		{"Highest bitrate", "Best", "low", choices},
+		{"Highest bitrate", "Best", "hevc", choices[:4]},
+		{"Highest bitrate", "1080p", "low", append(choices, stream("big", "vp9", "opus", 2160, 9000))},
 		{"Compatibility", "Best", "avc", choices},
 		{"Compatibility", "Best", "aac", audioChoices},
-		{"Efficiency", "Best", "opus", audioChoices},
 		{"Efficiency", "Best", "av1", choices},
 		{"Efficiency", "Best", "vp9", choices[:3]},
 		{"Automatic", "Best", "ranked", ranked},
 		{"Efficiency", "Best", "vp9", ranked},
-		{"Compatibility", "Best", "vp9", choices[2:3]},
+		{"Compatibility", "Best", "low", choices[2:]},
+		{"Compatibility", "Best", "low", append(audioChoices[1:], choices[4])},
+		{"Efficiency", "Best", "vp9", []map[string]any{choices[2], stream("avc4k", "avc1", "mp4a", 2160, 10000)}},
+		{"Compatibility", "Best", "split", []map[string]any{
+			stream("split", "avc1.640028", "none", 1080, 3000),
+			stream("vp9", "vp09.00.41.08", "none", 2160, 8000),
+			stream("aac", "none", "mp4a.40.2", 0, 128),
+			stream("opus", "none", "opus", 0, 256),
+		}},
 		{"Highest bitrate", "720p", "low", choices},
+		{"Compatibility", "720p", "low", choices},
+		{"Efficiency", "720p", "vp9", append(slices.Clone(choices), stream("vp9", "vp09.00.41.08", "mp4a", 720, 2400))},
+		{"Highest bitrate", "Best", "vp9", []map[string]any{choices[0], stream("vp9", "vp09.00.51.08", "mp4a", 720, 8000)}},
 	} {
 		t.Run(tc.mode+"/"+tc.want, func(t *testing.T) {
 			loadFixture(t, map[string]any{
@@ -330,7 +342,58 @@ func TestDesktopCodecFormats(t *testing.T) {
 			w.quality.SetSelected(tc.quality)
 			submitLink(t, w)
 			finish()
-			checkFile(t, w.jobs[0].file, tc.want)
+			file := w.jobs[0].file
+			payload, err := os.ReadFile(file)
+			if err != nil || !bytes.Contains(payload, []byte("sample-"+tc.want+"!")) {
+				t.Fatalf("wrong source stream for %s: %v", tc.want, err)
+			}
+			ext := ".mp4"
+			if tc.want == "split" {
+				probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", file)
+				out, err := probe.Output()
+				if err != nil || !slices.Equal(strings.Fields(string(out)), []string{"h264", "aac"}) {
+					t.Fatalf("expected H.264 and AAC: %q %v", out, err)
+				}
+			}
+			if tc.want == "vp9" {
+				ext = ".mkv"
+				probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name:format=format_name", "-of", "csv=p=0", file)
+				out, err := probe.Output()
+				if err != nil || !bytes.Contains(out, []byte("vp9")) || !bytes.Contains(out, []byte("matroska")) {
+					t.Fatalf("expected VP9 in Matroska: %q %v", out, err)
+				}
+			}
+			if filepath.Ext(file) != ext {
+				t.Errorf("wanted %s, saved %s", ext, file)
+			}
+		})
+	}
+}
+
+func TestDesktopMissingCodec(t *testing.T) {
+	usePackagedTools(t)
+	for _, tc := range []struct{ mode, video, audio, want string }{
+		{"Compatibility", "vp09.00.10.08", "mp4a.40.2", "H.264"},
+		{"Compatibility", "avc1", "opus", "AAC"},
+		{"Efficiency", "h264", "aac", "AV1"},
+	} {
+		t.Run(tc.mode+"/"+tc.video, func(t *testing.T) {
+			loadFixture(t, map[string]any{
+				"extractor": "generic", "extractor_key": "Generic", "id": "test", "title": "Test",
+				"ext": "mp4", "url": "data:video/mp4;base64,dGVzdA==", "vcodec": tc.video, "acodec": tc.audio,
+			})
+			folder := t.TempDir()
+			d := download{Media: "Video", Format: "MP4", Quality: "Best", Codec: tc.mode, Link: "https://example.org/video", Folder: folder}
+			err := d.run(t.Context(), func(ytdlp.Progress) {})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("wanted actionable codec error, got %v", err)
+			}
+			if _, retry := err.(downloadFailure); retry {
+				t.Error("unavailable codec should not be retried")
+			}
+			if files, err := os.ReadDir(folder); err != nil || len(files) != 0 {
+				t.Fatal("published unsupported video", files, err)
+			}
 		})
 	}
 }

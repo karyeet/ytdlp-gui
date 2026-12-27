@@ -312,6 +312,35 @@ func TestCodecFormat(t *testing.T) {
 	}
 }
 
+func TestCodecContainerControls(t *testing.T) {
+	w := desktop(t)
+	w.format.SetSelected("MKV")
+	for _, tc := range []struct{ codec, format string }{
+		{"Compatibility", "MP4"}, {"Efficiency", "Auto"}, {"Highest bitrate", "Auto"},
+	} {
+		w.codec.SetSelected(tc.codec)
+		if !w.format.Disabled() || w.format.Selected != tc.format {
+			t.Errorf("%s should lock container to %s, got %q", tc.codec, tc.format, w.format.Selected)
+		}
+	}
+	w.media.SetSelected("Audio")
+	if w.format.Disabled() || w.format.Selected != "Original" {
+		t.Fatal("video rules applied to audio")
+	}
+	w.media.SetSelected("Video")
+	if !w.format.Disabled() || w.format.Selected != "Auto" {
+		t.Fatal("lost auto container on switching back to video")
+	}
+	w.toolbar()
+	if !w.format.Disabled() || w.format.Selected != "Auto" {
+		t.Fatal("lost auto container on restart")
+	}
+	w.codec.SetSelected("Automatic")
+	if w.format.Disabled() || !slices.Equal(w.format.Options, []string{"MP4", "MKV"}) {
+		t.Fatal("lost manual container choice in Automatic")
+	}
+}
+
 func TestQueueCodecFormat(t *testing.T) {
 	w := desktop(t)
 	w.store = openTestQueue(t, t.TempDir())
@@ -333,6 +362,9 @@ func TestQueueCodecFormat(t *testing.T) {
 		if w.jobs[i].Codec != want || restored[i].Codec != want {
 			t.Errorf("job %d lost format %q before or after restart", i, want)
 		}
+	}
+	if restored[1].Format != "Auto" || restored[3].Format != "MP4" {
+		t.Fatal("incorrect containers after restart")
 	}
 	w.jobs[1].Codec = "--exec"
 	w.saveQueue()

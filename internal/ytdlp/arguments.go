@@ -24,26 +24,14 @@ type Request struct {
 
 // Arguments validates the request and terminates option parsing before the URL.
 func (d Request) Arguments(ffmpeg string) ([]string, error) {
-	// Rank streams within the best available resolution under the quality cap.
-	// Sorting keeps other codecs available when a site lacks the preferred one.
-	var order string
-	switch d.Codec {
-	case "", "Automatic":
-	case "Highest bitrate":
-		order = "res,br"
-	case "Compatibility":
-		order = "res,vcodec:h264,acodec:aac"
-	case "Efficiency":
-		order = "res,vcodec:av1,acodec:opus"
-	default:
+	if d.Codec != "" && !slices.Contains(CodecFormats, d.Codec) {
 		return nil, errors.New("Invalid codec preference.")
 	}
-
-	formats := VideoFormats
+	validFormat := slices.Contains(VideoFormats, d.Format) || (d.Format == "Auto" && VideoContainer(d.Codec) == "Auto")
 	if d.Media == "Audio" {
-		formats = AudioFormats
+		validFormat = slices.Contains(AudioFormats, d.Format)
 	}
-	if !validate.Link(d.Link) || !validate.LocalPath(d.Folder) || !slices.Contains(MediaTypes, d.Media) || !slices.Contains(Qualities, d.Quality) || !slices.Contains(formats, d.Format) {
+	if !validate.Link(d.Link) || !validate.LocalPath(d.Folder) || !slices.Contains(MediaTypes, d.Media) || !slices.Contains(Qualities, d.Quality) || !validFormat {
 		return nil, errors.New("Invalid URL, output folder or download options.")
 	}
 	args := []string{
@@ -71,15 +59,7 @@ func (d Request) Arguments(ffmpeg string) ([]string, error) {
 		if ffmpeg == "" {
 			return nil, errors.New("Video downloads require the bundled FFmpeg.")
 		}
-		if d.Quality != "Best" {
-			cap := "[height<=" + strings.TrimSuffix(d.Quality, "p") + "]"
-			args = append(args, "-f", "bv*"+cap+"+ba/b"+cap)
-		}
-		if order != "" {
-			args = append(args, "--format-sort", order)
-		}
-		format := strings.ToLower(d.Format)
-		args = append(args, "--merge-output-format", format, "--remux-video", format)
+		args = append(args, d.videoArguments()...)
 		if d.Subtitles != "" {
 			langs, err := LanguageSelector(d.Subtitles)
 			if err != nil {

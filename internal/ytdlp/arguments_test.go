@@ -124,10 +124,21 @@ func TestCodecPreference(t *testing.T) {
 	for _, name := range []string{"Compatibility", "Highest bitrate", "Efficiency"} {
 		d.Codec = name
 		args, err := d.Arguments("ffmpeg")
-		if err != nil || !slices.Contains(args, "bv*[height<=720]+ba/b[height<=720]") ||
-			!slices.Contains(args, "--embed-subs") || !slices.Contains(args, "mkv") ||
+		if err != nil || !strings.Contains(strings.Join(args, " "), "[height<=720]") ||
+			!slices.Contains(args, "--embed-subs") ||
 			!slices.Equal(args[len(args)-2:], []string{"--", d.Link}) {
 			t.Fatal("codec changed the quality limit, container, subtitles or URL boundary", name, args, err)
+		}
+		if name == "Compatibility" && (!slices.Contains(args, "mp4") || slices.Contains(args, "mkv")) {
+			t.Error("old MKV queue entry must still produce MP4")
+		}
+	}
+	d.Format = "Auto"
+	for _, codec := range []string{"Automatic", "Compatibility", "Efficiency", "Highest bitrate"} {
+		d.Codec = codec
+		_, err := d.Arguments("ffmpeg")
+		if (err == nil) != (codec == "Efficiency" || codec == "Highest bitrate") {
+			t.Errorf("Auto container with %s: %v", codec, err)
 		}
 	}
 	d.Media, d.Format = "Audio", "Original"

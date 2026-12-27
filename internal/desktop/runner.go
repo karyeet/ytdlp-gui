@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -103,22 +104,17 @@ func (d download) execute(ctx context.Context, paths tools.Paths, base, work str
 		"--no-cache-dir", "--no-remote-components", "--no-js-runtimes", "--js-runtimes", "deno:" + paths.Deno}, args...)
 	cmd := downloaderCommand(ctx, work, paths.YTDLP, args...)
 	cmd.Env = toolEnvironment(filepath.Dir(paths.Deno), work)
-	return d.runCommand(ctx, cmd, work, report)
+	return d.runCommand(ctx, cmd, filepath.Dir(paths.FFmpeg), work, report)
 }
 
-func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, dir string, report func(ytdlp.Progress)) error {
-	output, err := cmd.StdoutPipe()
+func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, bin, dir string, report func(ytdlp.Progress)) error {
+	var diag tools.Diagnostics
+	cmd.Stderr = &diag
+	output, wait, err := startTool(ctx, cmd)
 	if err != nil {
 		return err
 	}
 	defer output.Close()
-	var diag tools.Diagnostics
-	cmd.Stderr = &diag
-	wait, err := tools.Start(ctx, cmd)
-	if err != nil {
-		cmd.Stdout.(*os.File).Close()
-		return fmt.Errorf("Download sandbox: %w", err)
-	}
 	var result string
 	files := 0
 	haveCover := false
@@ -154,17 +150,43 @@ func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, dir string, rep
 	case readErr != nil:
 		return readErr
 	case err != nil && failure != "":
+		if strings.Contains(failure, "Requested format is not available") && d.Media == "Video" {
+			switch d.Codec {
+			case "Compatibility":
+				return errCompatibility
+			case "Efficiency":
+				return errEfficiency
+			}
+		}
 		return downloadFailure(failure)
 	case err != nil:
 		return downloadFailure("yt-dlp: " + err.Error())
 	case files != 1:
 		return errors.New("Expected one completed download.")
-	case d.Media == "Video" && !strings.EqualFold(filepath.Ext(result), "."+d.Format):
-		return fmt.Errorf("Expected %s video. The file was not saved.", d.Format)
+	}
+	if d.Media == "Video" {
+		result, err = d.finishVideo(ctx, bin, dir, result)
+		if err != nil {
+			return err
+		}
 	}
 	saved, err := publishMedia(dir, d.Folder, result)
 	if err == nil {
 		report(saved)
 	}
 	return err
+}
+
+func startTool(ctx context.Context, cmd *exec.Cmd) (io.ReadCloser, func() error, error) {
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	wait, err := tools.Start(ctx, cmd)
+	if err != nil {
+		output.Close()
+		cmd.Stdout.(*os.File).Close()
+		return nil, nil, fmt.Errorf("Download sandbox: %w", err)
+	}
+	return output, wait, nil
 }

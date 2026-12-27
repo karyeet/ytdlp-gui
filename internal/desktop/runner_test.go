@@ -135,6 +135,9 @@ func fakeDownloader(mode string) int {
 		emit("title", "My song")
 		fmt.Println("progress:42%")
 		return save()
+	case "unavailable":
+		fmt.Fprintln(os.Stderr, "ERROR: Requested format is not available.")
+		return 1
 	case "private":
 		fmt.Fprintln(os.Stderr, "ERROR: private recording")
 		return 1
@@ -447,7 +450,7 @@ func TestConflictingOutput(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), "unused")
 	cmd.Stdout = os.Stdout
 	d := download{Folder: t.TempDir()}
-	if err := d.runCommand(t.Context(), cmd, "", func(ytdlp.Progress) { t.Error("unexpected output") }); err == nil || !strings.Contains(err.Error(), "Stdout") {
+	if err := d.runCommand(t.Context(), cmd, "", "", func(ytdlp.Progress) { t.Error("unexpected output") }); err == nil || !strings.Contains(err.Error(), "Stdout") {
 		t.Fatalf("missing output setup error: %v", err)
 	}
 }
