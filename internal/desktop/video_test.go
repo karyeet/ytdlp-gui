@@ -175,7 +175,8 @@ func TestMediaToolSandbox(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "ffprobe"+tools.ExecutableSuffix), data, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mediaTool(t.Context(), bin, t.TempDir(), "ffprobe", "-test.run=^$"); err != nil {
-		t.Fatal(err)
+	data, err = mediaTool(t.Context(), bin, t.TempDir(), "ffprobe", "probe-fixture")
+	if err != nil || string(data) != string(probeFixture("vp9", "opus")) {
+		t.Fatalf("sandboxed probe output %q, error %v", data, err)
 	}
 }

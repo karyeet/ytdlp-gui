@@ -26,6 +26,12 @@ import (
 // Run the test executable as a stand-in for yt-dlp so every OS exercises
 // actual argument passing, pipes, cancellation and exit statuses.
 func TestMain(m *testing.M) {
+	// The sandboxed probe fixture only writes a response. Do not start a
+	// nested Go test runner inside the Windows AppContainer.
+	if strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "ffprobe" && len(os.Args) == 2 && os.Args[1] == "probe-fixture" {
+		os.Stdout.Write(probeFixture("vp9", "opus"))
+		os.Exit(0)
+	}
 	if mode := os.Getenv("YTDLP_GUI_FIXTURE"); mode != "" && strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "yt-dlp" {
 		os.Exit(fakeDownloader(mode))
 	}
