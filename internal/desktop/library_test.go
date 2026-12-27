@@ -85,8 +85,13 @@ func TestRowActions(t *testing.T) {
 	}
 	w.jobs[0].state = completed
 	w.jobs[0].Folder = t.TempDir()
+	var opened string
+	watchFolderOpen(t, w, func(path string) error { opened = path; return nil })
 	w.list.UpdateItem(0, r)
 	test.Tap(r.action)
+	if opened != w.jobs[0].Folder {
+		t.Fatal("did not open this download's folder")
+	}
 }
 
 func TestRowMetadata(t *testing.T) {

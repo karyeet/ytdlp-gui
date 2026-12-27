@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"net/url"
 	"os"
 	"path/filepath"
 
@@ -98,11 +97,7 @@ func (w *window) openFolder(path string) {
 		dialog.ShowError(err, w.win)
 		return
 	}
-	target, err := url.Parse(storage.NewFileURI(path).String())
-	if err == nil {
-		err = w.app.OpenURL(target)
-	}
-	if err != nil {
+	if err := openDirectory(w.app, path); err != nil {
 		dialog.ShowError(err, w.win)
 	}
 }

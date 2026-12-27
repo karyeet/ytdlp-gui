@@ -6,7 +6,6 @@ import (
 	"image/png"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,10 +19,6 @@ type remoteFolder struct{ fyne.ListableURI }
 
 func (remoteFolder) Scheme() string { return "https" }
 func (remoteFolder) Path() string   { return "/downloads" }
-
-type failingOpener struct{ fyne.App }
-
-func (failingOpener) OpenURL(*url.URL) error { return errors.New("no folder handler") }
 
 func TestFolderInteractions(t *testing.T) {
 	t.Run("choose", func(t *testing.T) {
@@ -44,7 +39,7 @@ func TestFolderInteractions(t *testing.T) {
 	})
 	t.Run("no handler", func(t *testing.T) {
 		w := desktop(t)
-		w.app = failingOpener{w.app}
+		watchFolderOpen(t, w, func(string) error { return errors.New("no folder handler") })
 		w.openFolder(t.TempDir())
 		if w.win.Canvas().Overlays().Top() == nil {
 			t.Fatal("folder open failed silently")

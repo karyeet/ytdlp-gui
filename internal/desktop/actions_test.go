@@ -49,7 +49,12 @@ func TestFolderAndHome(t *testing.T) {
 	w := desktop(t)
 	dir := t.TempDir()
 	w.folder = filepath.Join(dir, "Downloads")
+	var opened string
+	watchFolderOpen(t, w, func(path string) error { opened = path; return nil })
 	test.Tap(button(t, w.win.Content(), theme.FolderOpenIcon().Name()))
+	if opened != w.folder {
+		t.Fatalf("opened %q, want %q", opened, w.folder)
+	}
 	if _, err := os.Stat(w.folder); err != nil {
 		t.Fatal(err)
 	}

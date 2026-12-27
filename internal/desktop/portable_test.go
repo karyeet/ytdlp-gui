@@ -3,10 +3,12 @@ package desktop
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 
 	"github.com/karyeet/ytdlp-gui/internal/tools"
 	"github.com/karyeet/ytdlp-gui/internal/validate"
@@ -94,6 +96,46 @@ func TestPortableStorage(t *testing.T) {
 	}
 	if restorePath("../outside") != "../outside" || restorePath("") != "" {
 		t.Fatal("unsafe or empty relative path")
+	}
+}
+
+func portableFolderTest(t *testing.T) string {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "ytdlp-gui-windows-amd64 (2)")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "portable.flag"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	portableTestEnv(t)
+	portableRoot, err = setupPortable(filepath.Join(root, "ytdlp-gui"+tools.ExecutableSuffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestPortableFolderButtons(t *testing.T) {
+	root := portableFolderTest(t)
+	w := desktop(t)
+	defaultFolder := filepath.Join(root, "Downloads")
+	savedFolder := filepath.Join(root, "Música & 50% #1 (日)")
+	var opened []string
+	watchFolderOpen(t, w, func(path string) error { opened = append(opened, path); return nil })
+	test.Tap(button(t, w.win.Content(), theme.FolderOpenIcon().Name()))
+	w.jobs = queue{{state: completed, download: download{Folder: savedFolder}}}
+	w.refresh()
+	test.Tap(button(t, w.list, theme.FolderOpenIcon().Name()))
+	if !slices.Equal(opened, []string{defaultFolder, savedFolder}) {
+		t.Fatalf("opened %q", opened)
+	}
+	if config, err := os.UserConfigDir(); err != nil || !validate.Inside(filepath.Join(root, "data"), config) {
+		t.Fatal("opening a folder displaced portable settings", config, err)
 	}
 }
 
