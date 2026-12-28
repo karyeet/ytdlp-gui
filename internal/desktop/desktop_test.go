@@ -87,7 +87,7 @@ func TestFooterAndQueueSettings(t *testing.T) {
 	root := w.win.Content()
 	test.Tap(button(t, root, "Video"))
 	w.media.SetSelected("Audio")
-	w.audioFormat.SetSelected("MP3")
+	w.codec.SetSelected("Efficiency")
 	w.entry.SetText("  https://example.org/song  ")
 	test.Tap(button(t, root, "Go"))
 	if len(w.jobs) != 2 || w.filter != "All" || w.entry.Text != "" {
@@ -97,7 +97,7 @@ func TestFooterAndQueueSettings(t *testing.T) {
 	w.quality.SetSelected("720p")
 	w.entry.SetText("https://example.org/movie")
 	w.entry.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
-	if len(w.jobs) != 3 || w.jobs[1].Link != "https://example.org/song" || w.jobs[1].Format != "MP3" || w.jobs[2].Quality != "720p" || w.jobs[2].Format != "Auto" {
+	if len(w.jobs) != 3 || w.jobs[1].Link != "https://example.org/song" || w.jobs[1].Codec != "Efficiency" || w.jobs[1].Format != "Auto" || w.jobs[2].Quality != "720p" || w.jobs[2].Format != "Auto" {
 		t.Fatal("per-item settings changed")
 	}
 	w.entry.SetText("draft")
@@ -270,7 +270,6 @@ func TestSubtitleLabelFits(t *testing.T) {
 			t.Errorf("toolbar clips %q: have %v, need %v", option, w.subtitles.Size().Width, reference.MinSize().Width)
 		}
 	}
-	// Original is wider than either video format.
 	w.media.SetSelected("Audio")
 	if size := w.win.Content().MinSize(); size.Width > 800 {
 		t.Errorf("audio toolbar is too wide: %v", size)
@@ -293,8 +292,8 @@ func TestCodecFormat(t *testing.T) {
 		}
 	}
 	w.media.SetSelected("Audio")
-	if !w.codec.Disabled() {
-		t.Fatal("audio mode offers video codec selection")
+	if w.codec.Disabled() || w.codec.Selected != "Efficiency" {
+		t.Fatal("audio mode needs the shared codec selector")
 	}
 	w.media.SetSelected("Video")
 	if w.codec.Disabled() || w.codec.Selected != "Efficiency" {
@@ -311,30 +310,33 @@ func TestCodecFormat(t *testing.T) {
 	}
 }
 
-func TestFormatOnlyForAudio(t *testing.T) {
+func TestAudioProfiles(t *testing.T) {
 	w := desktop(t)
+	w.store = openTestQueue(t, t.TempDir())
+	w.folder = t.TempDir()
+	w.jobs = queue{{id: newID(), state: active, download: download{Link: "https://example.org/legacy", Folder: w.folder, Media: "Audio", Quality: "Best", Format: "M4A", Codec: "Efficiency"}}}
+	w.media.SetSelected("Audio")
+	if strings.Contains(test.RenderToMarkup(w.win.Canvas()), "Original") {
+		t.Error("separate audio format dropdown is still visible")
+	}
 	for _, profile := range ytdlp.CodecFormats {
 		w.codec.SetSelected(profile)
-		if w.audioFormat.Visible() {
-			t.Errorf("unexpected container selector for %s", profile)
-		}
+		w.add("https://example.org/song")
 	}
-	w.media.SetSelected("Audio")
-	if !w.audioFormat.Visible() || w.audioFormat.Disabled() || w.audioFormat.Selected != "Original" || !slices.Equal(w.audioFormat.Options, []string{"Original", "MP3", "M4A"}) {
-		t.Fatal("missing audio choices")
-	}
-	w.audioFormat.SetSelected("MP3")
 	w.media.SetSelected("Video")
-	if w.audioFormat.Visible() {
-		t.Fatal("audio format visible for video")
+	w.codec.SetSelected("Automatic")
+	jobs, _, err := w.store.load()
+	if err != nil || len(jobs) != 1+len(ytdlp.CodecFormats) {
+		t.Fatal(err, len(jobs))
 	}
-	w.media.SetSelected("Audio")
-	if !w.audioFormat.Visible() || w.audioFormat.Selected != "MP3" {
-		t.Fatal("lost audio format")
+	if jobs[0].Format != "M4A" || strings.Contains(jobs[0].description(), "Efficiency") {
+		t.Fatal("legacy audio was relabeled", jobs[0].description())
 	}
-	w.toolbar()
-	if w.audioFormat.Visible() {
-		t.Fatal("container visible after restart")
+	for i, profile := range ytdlp.CodecFormats {
+		j := jobs[i+1]
+		if j.Media != "Audio" || j.Format != "Auto" || j.Codec != profile || !strings.Contains(j.description(), profile) || strings.Contains(j.description(), "  ·  Auto  ·  ") {
+			t.Errorf("missing audio profile %q after restart: %s", profile, j.description())
+		}
 	}
 }
 

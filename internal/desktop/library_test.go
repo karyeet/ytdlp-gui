@@ -131,8 +131,13 @@ func TestRowShowsSavedProfile(t *testing.T) {
 		t.Fatal("missing saved profile or final container", j.description())
 	}
 	j.Media = "Audio"
+	j.file = "Music.mp3"
+	if line := j.description(); !strings.Contains(line, "Compatibility") || !strings.Contains(line, "MP3") || strings.Contains(line, "fps") {
+		t.Fatal("missing audio profile or output format", line)
+	}
+	j.Format = "Original"
 	if strings.Contains(j.description(), "Compatibility") {
-		t.Fatal("audio inherited a disabled video profile")
+		t.Fatal("old audio request inherited an unused profile")
 	}
 }
 

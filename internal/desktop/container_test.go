@@ -117,7 +117,7 @@ func TestVideoTrackPolicy(t *testing.T) {
 
 func TestRejectIncorrectAudioDownload(t *testing.T) {
 	stubTool(t, "save")
-	for _, format := range []string{"Original", "MP3", "M4A"} {
+	for _, format := range []string{"Auto", "Original", "MP3", "M4A"} {
 		d := download{Media: "Audio", Format: format, Folder: t.TempDir(), Quality: "Best", Link: "https://example.org/test"}
 		if err := d.run(t.Context(), func(ytdlp.Progress) {}); err == nil {
 			t.Errorf("%s accepted a video as an audio download", format)
@@ -129,6 +129,8 @@ func TestAudioContainers(t *testing.T) {
 	old := mediaTool
 	t.Cleanup(func() { mediaTool = old })
 	for _, tc := range []struct{ request, ext, format, codec, want string }{
+		{"Auto", "mp3", "mp3", "mp3", "mp3"},
+		{"Auto", "m4a", "mp4,m4a", "aac", ""},
 		{"MP3", "mp3", "mp3", "mp3", "mp3"},
 		{"M4A", "m4a", "mov,mp4,m4a", "aac", "m4a"},
 		{"M4A", "mp3", "mp3", "mp3", ""},
@@ -174,7 +176,7 @@ func TestAudioContainers(t *testing.T) {
 				}
 				return testStreams(format, "audio/"+tc.codec), nil
 			}
-			d := download{Media: "Audio", Format: tc.request}
+			d := download{Media: "Audio", Format: tc.request, Codec: "Compatibility"}
 			got, err := d.finishAudio(t.Context(), "bin", work, input)
 			if (err != nil) != (tc.want == "") || strings.TrimPrefix(filepath.Ext(got), ".") != tc.want {
 				t.Errorf("wanted %q, got %q (%v)", tc.want, got, err)

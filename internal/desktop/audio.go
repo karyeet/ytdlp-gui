@@ -5,6 +5,8 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+
+	"github.com/karyeet/ytdlp-gui/internal/ytdlp"
 )
 
 func (d download) finishAudio(ctx context.Context, bin, dir, path string) (string, error) {
@@ -17,7 +19,8 @@ func (d download) finishAudio(ctx context.Context, bin, dir, path string) (strin
 	}
 	ext := strings.ToLower(filepath.Ext(path))
 	compatible := audioFits(ext, tracks.audio)
-	if d.Format != "Original" && (ext != "."+strings.ToLower(d.Format) || !compatible) {
+	format := ytdlp.Request(d).AudioOutput()
+	if format != "Original" && (ext != "."+strings.ToLower(format) || !compatible) {
 		return "", errors.New("Audio does not match the requested format.")
 	}
 	if compatible {

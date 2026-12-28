@@ -160,22 +160,38 @@ func silentWAV(t *testing.T) []byte {
 func TestSandboxAudio(t *testing.T) {
 	usePackagedTools(t)
 	embeddedFixture(t, silentWAV(t), "audio/wav", "wav")
-	for _, tc := range []struct{ format, ext, codec string }{
-		{"MP3", ".mp3", "mp3"},
-		{"M4A", ".m4a", "aac"},
-		{"Original", ".wav", "pcm_s16le"},
+	for _, tc := range []struct{ profile, format, ext, codec string }{
+		{"Automatic", "Auto", ".wav", "pcm_s16le"},
+		{"Compatibility", "Auto", ".mp3", "mp3"},
+		{"Efficiency", "Auto", ".wav", "pcm_s16le"},
+		{"Highest bitrate", "Auto", ".wav", "pcm_s16le"},
+		{"Efficiency", "MP3", ".mp3", "mp3"},
+		{"Efficiency", "M4A", ".m4a", "aac"},
+		{"Compatibility", "Original", ".wav", "pcm_s16le"},
 	} {
-		t.Run(tc.format, func(t *testing.T) {
+		t.Run(tc.profile+"/"+tc.format, func(t *testing.T) {
 			w, finish := downloadWindow(t)
 			w.media.SetSelected("Audio")
-			w.audioFormat.SetSelected(tc.format)
-			submitLink(t, w)
+			w.codec.SetSelected(tc.profile)
+			if tc.format == "Auto" {
+				submitLink(t, w)
+			} else {
+				// Older queue entries retain their explicitly requested output.
+				w.jobs = queue{{id: newID(), state: waiting, download: download{Media: "Audio", Folder: w.folder, Quality: "Best", Link: "https://example.invalid/old", Format: tc.format, Codec: tc.profile}}}
+				w.saveQueue()
+				restored, _, err := w.store.load()
+				if err != nil || len(restored) != 1 {
+					t.Fatal("failed to restore manual audio job", err)
+				}
+				w.jobs = restored
+				w.startNext()
+			}
 			finish()
 			j := w.jobs[0]
 			out, err := os.ReadFile(j.file)
 			if err != nil || filepath.Ext(j.file) != tc.ext || len(out) < 128 ||
-				(tc.format == "MP3" && (len(out) < 1000 || !bytes.HasPrefix(out, []byte("ID3")))) ||
-				(tc.format == "Original" && !bytes.Equal(out, silentWAV(t))) {
+				(tc.ext == ".mp3" && (len(out) < 1000 || !bytes.HasPrefix(out, []byte("ID3")))) ||
+				(tc.ext == ".wav" && !bytes.Equal(out, silentWAV(t))) {
 				t.Fatal("invalid audio output", err, len(out))
 			}
 			probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_name", "-of", "csv=p=0", j.file)
@@ -476,7 +492,7 @@ func TestDesktopOriginalAudioContainer(t *testing.T) {
 	})
 	w, finish := downloadWindow(t)
 	w.media.SetSelected("Audio")
-	w.audioFormat.SetSelected("Original")
+	w.codec.SetSelected("Automatic")
 	submitLink(t, w)
 	finish()
 	path := w.jobs[0].file
@@ -623,5 +639,62 @@ func checkVideoTracks(t *testing.T, path, ext, want string) {
 	last := len(expected) - 1
 	if err != nil || filepath.Ext(path) != "."+ext || len(tracks) != len(expected) || !slices.Equal(tracks[:last], expected[:last]) || !slices.Contains(strings.Split(tracks[last], ","), expected[last]) {
 		t.Fatalf("wanted %s in .%s, got %q in %s: %v", want, ext, out, path, err)
+	}
+}
+
+// Make provider ranking, codec efficiency, and bitrate favor different tracks.
+func TestDesktopAudioStreams(t *testing.T) {
+	usePackagedTools(t)
+	audio := func(id, ext, codec string, rate, quality int, data []byte) map[string]any {
+		return map[string]any{"format_id": id, "ext": ext, "acodec": codec, "vcodec": "none", "abr": rate, "quality": quality,
+			"url": "data:audio/" + ext + ";base64," + base64.StdEncoding.EncodeToString(data)}
+	}
+	mp3Path := filepath.Join(t.TempDir(), "native.mp3")
+	cmd := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffmpeg"+tools.ExecutableSuffix), "-v", "error", "-i", "pipe:0", "-c:a", "libmp3lame", mp3Path)
+	cmd.Stdin = bytes.NewReader(silentWAV(t))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	native, err := os.ReadFile(mp3Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mp3 := audio("native", "mp3", "mp3", 128, 1, native)
+	opus := audio("speech", "webm", "opus", 96, 5, sampleContainer(t, codecSample("speech", "none", "opus"), "webm"))
+	aac := audio("music", "m4a", "mp4a.40.2", 256, 1, codecSample("music", "none", "mp4a"))
+	wav := audio("wav", "wav", "pcm_s16le", 705, 10, silentWAV(t))
+	combined := map[string]any{"format_id": "combined", "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a.40.2",
+		"url": "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(codecSample("combined", "avc1", "mp4a"))}
+	for _, tc := range []struct {
+		profile, want string
+		choices       []map[string]any
+	}{
+		{"Automatic", "opus", []map[string]any{opus, aac}},
+		{"Highest bitrate", "aac", []map[string]any{opus, aac}},
+		{"Compatibility", "mp3", []map[string]any{mp3, wav}},
+		{"Efficiency", "opus", []map[string]any{aac, opus, wav}},
+		{"Efficiency", "aac", []map[string]any{aac, wav}},
+		{"Automatic", "aac", []map[string]any{combined}},
+	} {
+		t.Run(tc.profile+"/"+tc.want, func(t *testing.T) {
+			loadFixture(t, map[string]any{"extractor": "generic", "extractor_key": "Generic", "id": "audio", "title": "Audio", "formats": tc.choices})
+			w, finish := downloadWindow(t)
+			w.media.SetSelected("Audio")
+			w.codec.SetSelected(tc.profile)
+			submitLink(t, w)
+			finish()
+			j := w.jobs[0]
+			if tc.want == "mp3" {
+				saved, err := os.ReadFile(j.file)
+				if err != nil || !bytes.Equal(saved, native) {
+					t.Fatal("compatible MP3 was re-encoded or a different stream was selected", err)
+				}
+			}
+			probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", j.file)
+			data, err := probe.Output()
+			if err != nil || strings.TrimSpace(string(data)) != tc.want || !strings.Contains(j.description(), tc.profile) {
+				t.Fatalf("wanted %s audio with %s, got %q (%v) %s", tc.want, tc.profile, data, err, j.description())
+			}
+		})
 	}
 }

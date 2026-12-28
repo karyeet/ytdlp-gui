@@ -13,7 +13,6 @@ import (
 var MediaTypes = []string{"Video", "Audio"}
 var Qualities = []string{"Best", "2160p", "1440p", "1080p", "720p", "480p", "360p"}
 var CodecFormats = []string{"Automatic", "Highest bitrate", "Compatibility", "Efficiency"}
-var AudioFormats = []string{"Original", "MP3", "M4A"}
 
 type Request struct {
 	Codec                                string // Empty in queues saved before codec preferences were available.
@@ -29,7 +28,7 @@ func (d Request) Arguments(ffmpeg string) ([]string, error) {
 	// Accept previous queue values but never use them to select a video container.
 	validFormat := d.Format == "Auto" || d.Format == "MP4" || d.Format == "MKV"
 	if d.Media == "Audio" {
-		validFormat = slices.Contains(AudioFormats, d.Format)
+		validFormat = d.Format == "Auto" || d.Format == "Original" || d.Format == "MP3" || d.Format == "M4A"
 	}
 	if !validate.Link(d.Link) || !validate.LocalPath(d.Folder) || !slices.Contains(MediaTypes, d.Media) || !slices.Contains(Qualities, d.Quality) || !validFormat {
 		return nil, errors.New("Invalid URL, output folder or download options.")
@@ -47,14 +46,10 @@ func (d Request) Arguments(ffmpeg string) ([]string, error) {
 		args = append(args, "--ffmpeg-location", ffmpeg)
 	}
 	if d.Media == "Audio" {
-		if d.Format == "Original" {
-			args = append(args, "-f", "bestaudio")
-		} else {
-			if ffmpeg == "" {
-				return nil, errors.New("Audio conversion requires FFmpeg. Choose Original or install FFmpeg.")
-			}
-			args = append(args, "-f", "bestaudio/best", "-x", "--audio-format", strings.ToLower(d.Format))
+		if d.Format != "Original" && ffmpeg == "" {
+			return nil, errors.New("Audio extraction requires the bundled FFmpeg.")
 		}
+		args = append(args, d.audioArguments()...)
 	} else {
 		if ffmpeg == "" {
 			return nil, errors.New("Video downloads require the bundled FFmpeg.")

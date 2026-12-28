@@ -14,15 +14,15 @@ import (
 
 func TestDownloadWindow(t *testing.T) {
 	w := desktop(t)
-	if w.list.Visible() || !w.placeholder.Visible() || w.audioFormat.Visible() {
+	if w.list.Visible() || !w.placeholder.Visible() || w.codec.Disabled() {
 		t.Fatal("unexpected initial state")
 	}
 	w.media.SetSelected("Audio")
-	if !w.quality.Disabled() || w.audioFormat.Selected != "Original" {
+	if !w.quality.Disabled() || w.codec.Disabled() || !w.subtitles.Disabled() {
 		t.Fatal("incorrect audio settings")
 	}
 	w.media.SetSelected("Video")
-	if w.quality.Disabled() || w.audioFormat.Visible() {
+	if w.quality.Disabled() || w.codec.Disabled() {
 		t.Fatal("incorrect video settings")
 	}
 	w.jobs = queue{

@@ -165,3 +165,26 @@ func TestLegacyVideoContainersAreIgnored(t *testing.T) {
 		}
 	}
 }
+
+func TestAudioProfileArguments(t *testing.T) {
+	d := Request{Link: "https://example.org/audio", Folder: t.TempDir(), Media: "Audio", Quality: "1080p", Subtitles: "en", Format: "Auto"}
+	for _, codec := range CodecFormats {
+		d.Codec = codec
+		args, err := d.Arguments("ffmpeg")
+		if err != nil {
+			t.Fatal(codec, err)
+		}
+		if !slices.Contains(args, "-x") || slices.Contains(args, "--embed-subs") || strings.Contains(strings.Join(args, " "), "[height") || !slices.Equal(args[len(args)-2:], []string{"--", d.Link}) {
+			t.Fatal(codec, args)
+		}
+		if _, err := d.Arguments(""); err == nil {
+			t.Fatal("audio extraction without FFmpeg")
+		}
+	}
+	for _, bad := range []string{"WebM", "--exec", "MP4", ""} {
+		d.Format = bad
+		if _, err := d.Arguments("ffmpeg"); err == nil {
+			t.Fatal("invalid audio format", bad)
+		}
+	}
+}

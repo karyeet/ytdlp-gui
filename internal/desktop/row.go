@@ -63,8 +63,8 @@ func (j *item) description() string {
 	if j.state == retrying {
 		fields = append(fields, fmt.Sprintf("Retry %d/%d at %s", j.attempts, maxRetries, time.UnixMilli(j.retryAt).Format("15:04:05")))
 	}
-	if j.Media == "Video" {
-		// Entries saved before profiles were introduced used yt-dlp's defaults.
+	// Older audio jobs used a manual format and ignored the codec control.
+	if j.Media == "Video" || j.Format == "Auto" {
 		profile := j.Codec
 		if profile == "" {
 			profile = "Automatic"
@@ -79,7 +79,7 @@ func (j *item) description() string {
 	}
 	if ext := filepath.Ext(j.file); ext != "" {
 		fields = append(fields, strings.ToUpper(ext[1:]))
-	} else if j.Media == "Audio" {
+	} else if j.Media == "Audio" && j.Format != "Auto" {
 		fields = append(fields, j.Format)
 	}
 	if j.Media == "Video" {
