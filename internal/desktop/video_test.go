@@ -24,6 +24,7 @@ func TestPresetVideoFiles(t *testing.T) {
 	t.Cleanup(func() { mediaTool = old })
 	for _, tc := range []struct{ mode, video, audio, want string }{
 		{"", "vp9", "aac", ".mkv"},
+		{"", "h264", "aac", ".mp4"},
 		{"Automatic", "vp9", "aac", ".mkv"},
 		{"Automatic", "h264", "aac", ".mp4"},
 		{"Compatibility", "h264", "aac", ".mp4"},
@@ -64,7 +65,10 @@ func TestPresetVideoFiles(t *testing.T) {
 				remuxed = true
 				return nil, os.WriteFile(args[len(args)-1], []byte("output"), 0600)
 			}
-			d := download{Media: "Video", Codec: tc.mode, Format: "MP4"}
+			d := download{Media: "Video", Codec: tc.mode, Format: "Auto"}
+			if tc.mode == "" {
+				d.Format = "MKV"
+			}
 			got, err := d.finishVideo(t.Context(), "bin", work, file, true)
 			if (err != nil) != (tc.want == "") || filepath.Ext(got) != tc.want || remuxed != (tc.want == ".mkv") {
 				t.Fatalf("got %q, remux %v, err %v", got, remuxed, err)

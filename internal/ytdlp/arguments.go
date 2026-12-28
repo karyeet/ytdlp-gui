@@ -13,7 +13,6 @@ import (
 var MediaTypes = []string{"Video", "Audio"}
 var Qualities = []string{"Best", "2160p", "1440p", "1080p", "720p", "480p", "360p"}
 var CodecFormats = []string{"Automatic", "Highest bitrate", "Compatibility", "Efficiency"}
-var VideoFormats = []string{"MP4", "MKV"}
 var AudioFormats = []string{"Original", "MP3", "M4A"}
 
 type Request struct {
@@ -27,7 +26,8 @@ func (d Request) Arguments(ffmpeg string) ([]string, error) {
 	if d.Codec != "" && !slices.Contains(CodecFormats, d.Codec) {
 		return nil, errors.New("Invalid codec preference.")
 	}
-	validFormat := slices.Contains(VideoFormats, d.Format) || (d.Format == "Auto" && AutoContainer(d.Codec))
+	// Accept previous queue values but never use them to select a video container.
+	validFormat := d.Format == "Auto" || d.Format == "MP4" || d.Format == "MKV"
 	if d.Media == "Audio" {
 		validFormat = slices.Contains(AudioFormats, d.Format)
 	}

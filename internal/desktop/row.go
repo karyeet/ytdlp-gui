@@ -77,12 +77,10 @@ func (j *item) description() string {
 	if j.bytes > 0 {
 		fields = append(fields, fmt.Sprintf("%.1f MB", float64(j.bytes)/1e6))
 	}
-	format := j.Format
 	if ext := filepath.Ext(j.file); ext != "" {
-		format = strings.ToUpper(ext[1:])
-	}
-	if format != "Auto" {
-		fields = append(fields, format)
+		fields = append(fields, strings.ToUpper(ext[1:]))
+	} else if j.Media == "Audio" {
+		fields = append(fields, j.Format)
 	}
 	if j.Media == "Video" {
 		quality := j.Quality

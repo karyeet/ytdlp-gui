@@ -156,6 +156,9 @@ func (s *queueStore) load() (queue, int, error) {
 			(v.State == completed && !validate.OutputPath(d.Folder, v.File)) {
 			return nil, 0, invalid
 		}
+		if d.Media == "Video" {
+			d.Format = "Auto"
+		}
 		seen[v.ID] = true
 		j := &item{retry: v.Retry, attempts: v.Attempts, retryAt: v.RetryAt, id: v.ID, download: d, state: v.State, title: validate.DisplayText(v.Title), status: validate.DisplayText(v.Status), meta: v.Meta, thumbnail: v.Thumbnail}
 		if len(v.Thumbnail) > 0 {

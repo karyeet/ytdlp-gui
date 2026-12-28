@@ -24,10 +24,14 @@ func (w *window) add(raw string) {
 	if w.closing {
 		return
 	}
+	format := "Auto"
+	if w.media.Selected == "Audio" {
+		format = w.audioFormat.Selected
+	}
 	for _, link := range links {
 		d := download{
 			Link: link, Folder: w.folder, Media: w.media.Selected, Quality: w.quality.Selected,
-			Format: w.format.Selected, Subtitles: w.subtitleLanguages, Codec: w.codec.Selected,
+			Format: format, Subtitles: w.subtitleLanguages, Codec: w.codec.Selected,
 		}
 		w.jobs = append(w.jobs, &item{retry: w.retryDefault.Checked, id: newID(), download: d, state: waiting, title: link, status: "Queued"})
 		w.recordLink(link)

@@ -87,7 +87,7 @@ func TestFooterAndQueueSettings(t *testing.T) {
 	root := w.win.Content()
 	test.Tap(button(t, root, "Video"))
 	w.media.SetSelected("Audio")
-	w.format.SetSelected("MP3")
+	w.audioFormat.SetSelected("MP3")
 	w.entry.SetText("  https://example.org/song  ")
 	test.Tap(button(t, root, "Go"))
 	if len(w.jobs) != 2 || w.filter != "All" || w.entry.Text != "" {
@@ -97,7 +97,7 @@ func TestFooterAndQueueSettings(t *testing.T) {
 	w.quality.SetSelected("720p")
 	w.entry.SetText("https://example.org/movie")
 	w.entry.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
-	if len(w.jobs) != 3 || w.jobs[1].Link != "https://example.org/song" || w.jobs[1].Format != "MP3" || w.jobs[2].Quality != "720p" {
+	if len(w.jobs) != 3 || w.jobs[1].Link != "https://example.org/song" || w.jobs[1].Format != "MP3" || w.jobs[2].Quality != "720p" || w.jobs[2].Format != "Auto" {
 		t.Fatal("per-item settings changed")
 	}
 	w.entry.SetText("draft")
@@ -234,11 +234,10 @@ func TestSubtitleSelection(t *testing.T) {
 	if w.subtitles.Disabled() || w.subtitles.Selected != "Languages" {
 		t.Fatal("video settings lost")
 	}
-	w.format.SetSelected("MKV")
 	w.add("https://example.org/some")
 	w.subtitles.SetSelected("None")
-	if w.jobs[1].Subtitles != "" || w.jobs[1].Format != "MP4" || w.jobs[2].Subtitles != "" || w.jobs[3].Subtitles != "en, fr, pt-BR" || w.jobs[3].Format != "MKV" {
-		t.Fatal("each job must keep its own subtitle and container options")
+	if w.jobs[1].Subtitles != "" || w.jobs[1].Format != "Auto" || w.jobs[2].Subtitles != "" || w.jobs[3].Subtitles != "en, fr, pt-BR" || w.jobs[3].Format != "Auto" {
+		t.Fatal("each job must keep its own subtitles with automatic video output")
 	}
 }
 
@@ -312,32 +311,30 @@ func TestCodecFormat(t *testing.T) {
 	}
 }
 
-func TestCodecContainerControls(t *testing.T) {
+func TestFormatOnlyForAudio(t *testing.T) {
 	w := desktop(t)
-	w.format.SetSelected("MKV")
-	for _, tc := range []struct{ codec, format string }{
-		{"Compatibility", "Auto"}, {"Efficiency", "Auto"}, {"Highest bitrate", "Auto"},
-	} {
-		w.codec.SetSelected(tc.codec)
-		if !w.format.Disabled() || w.format.Selected != tc.format {
-			t.Errorf("%s should lock container to %s, got %q", tc.codec, tc.format, w.format.Selected)
+	for _, profile := range ytdlp.CodecFormats {
+		w.codec.SetSelected(profile)
+		if w.audioFormat.Visible() {
+			t.Errorf("unexpected container selector for %s", profile)
 		}
 	}
 	w.media.SetSelected("Audio")
-	if w.format.Disabled() || w.format.Selected != "Original" {
-		t.Fatal("video rules applied to audio")
+	if !w.audioFormat.Visible() || w.audioFormat.Disabled() || w.audioFormat.Selected != "Original" || !slices.Equal(w.audioFormat.Options, []string{"Original", "MP3", "M4A"}) {
+		t.Fatal("missing audio choices")
 	}
+	w.audioFormat.SetSelected("MP3")
 	w.media.SetSelected("Video")
-	if !w.format.Disabled() || w.format.Selected != "Auto" {
-		t.Fatal("lost auto container on switching back to video")
+	if w.audioFormat.Visible() {
+		t.Fatal("audio format visible for video")
+	}
+	w.media.SetSelected("Audio")
+	if !w.audioFormat.Visible() || w.audioFormat.Selected != "MP3" {
+		t.Fatal("lost audio format")
 	}
 	w.toolbar()
-	if !w.format.Disabled() || w.format.Selected != "Auto" {
-		t.Fatal("lost auto container on restart")
-	}
-	w.codec.SetSelected("Automatic")
-	if w.format.Disabled() || !slices.Equal(w.format.Options, []string{"MP4", "MKV"}) {
-		t.Fatal("lost manual container choice in Automatic")
+	if w.audioFormat.Visible() {
+		t.Fatal("container visible after restart")
 	}
 }
 
@@ -371,7 +368,7 @@ func TestQueueCodecFormat(t *testing.T) {
 			}
 		}
 	}
-	if restored[1].Format != "Auto" || restored[3].Format != "Auto" {
+	if restored[0].Format != "Auto" || restored[1].Format != "Auto" || restored[3].Format != "Auto" {
 		t.Fatal("incorrect containers after restart")
 	}
 	w.jobs[1].Codec = "--exec"

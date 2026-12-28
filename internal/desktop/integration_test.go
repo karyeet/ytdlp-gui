@@ -168,7 +168,7 @@ func TestSandboxAudio(t *testing.T) {
 		t.Run(tc.format, func(t *testing.T) {
 			w, finish := downloadWindow(t)
 			w.media.SetSelected("Audio")
-			w.format.SetSelected(tc.format)
+			w.audioFormat.SetSelected(tc.format)
 			submitLink(t, w)
 			finish()
 			j := w.jobs[0]
@@ -246,20 +246,19 @@ func TestEmbeddedSubtitles(t *testing.T) {
 	}
 	embeddedFixture(t, data, "video/x-matroska", "mkv")
 	for _, tc := range []struct {
-		format, subs string
-		want         []string
+		subs string
+		want []string
 	}{
-		{"MP4", "en", []string{"eng"}},
-		{"MKV", "en, es", []string{"eng", "spa"}},
-		{"MP4", "es", []string{"spa"}},
-		{"MP4", "de", nil},
-		{"MKV", "", nil},
+		{"en", []string{"eng"}},
+		{"en, es", []string{"eng", "spa"}},
+		{"es", []string{"spa"}},
+		{"de", nil},
+		{"", nil},
 	} {
-		t.Run(tc.format+"/"+tc.subs, func(t *testing.T) {
+		t.Run(tc.subs, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
 			w, finish := downloadWindow(t)
-			w.format.SetSelected(tc.format)
 			selectLanguages(t, w, tc.subs)
 			submitLink(t, w)
 			finish()
@@ -477,7 +476,7 @@ func TestDesktopOriginalAudioContainer(t *testing.T) {
 	})
 	w, finish := downloadWindow(t)
 	w.media.SetSelected("Audio")
-	w.format.SetSelected("Original")
+	w.audioFormat.SetSelected("Original")
 	submitLink(t, w)
 	finish()
 	path := w.jobs[0].file

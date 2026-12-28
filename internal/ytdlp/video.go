@@ -2,29 +2,17 @@ package ytdlp
 
 import "strings"
 
-// AutoContainer also applies to older queue entries with a fixed format.
-func AutoContainer(codec string) bool {
-	return codec == "Compatibility" || codec == "Highest bitrate" || codec == "Efficiency"
-}
-
 func (d Request) videoArguments() []string {
 	limit := ""
 	if d.Quality != "Best" {
 		limit = "[height<=" + strings.TrimSuffix(d.Quality, "p") + "]"
 	}
-	format := strings.ToLower(d.Format)
-	merge, remux := format, format
-	// Even Automatic may receive VP9 inside MP4. Avoid rewriting those
-	// tracks in MP4 until the result has been inspected.
-	if AutoContainer(d.Codec) || d.Format == "MP4" {
-		// Ask yt-dlp to use its codec table for separate tracks. Preserve
-		// existing MP4 files for inspection and convert other containers to MKV.
-		merge, remux = "mp4/mkv", "mp4>mp4/mkv"
-		// Embed SRT directly in Matroska. Rewriting a VP9 MP4 to add
-		// subtitles can destroy its codec configuration before we probe it.
-		if d.Subtitles != "" {
-			merge, remux = "mkv", "mkv"
-		}
+	// Preserve MP4 for inspection. Stage other video containers in Matroska.
+	merge, remux := "mp4/mkv", "mp4>mp4/mkv"
+	// Embed SRT in Matroska before inspecting the tracks. Rewriting a VP9
+	// MP4 to add subtitles can destroy its codec configuration.
+	if d.Subtitles != "" {
+		merge, remux = "mkv", "mkv"
 	}
 	var args []string
 	switch d.Codec {

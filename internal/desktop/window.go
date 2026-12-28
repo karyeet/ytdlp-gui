@@ -16,28 +16,28 @@ import (
 )
 
 type window struct {
-	retryDefault                      *widget.Check
-	store                             *queueStore
-	parallel                          *parallelEntry
-	app                               fyne.App
-	win                               fyne.Window
-	media, quality, format, subtitles *widget.Select
-	codec                             *widget.Select
-	subtitleLanguages                 string
-	folder                            string
-	folderButton                      *widget.Button
-	entry                             *widget.Entry
-	count, empty                      *widget.Label
-	list                              *downloadList
-	placeholder                       *fyne.Container
-	showAll                           func()
-	filter                            string
-	jobs, visible                     queue
-	closing                           bool
-	banner                            *fyne.Container
-	search                            *widget.Entry
-	reverse                           bool
-	recordLink                        func(string)
+	retryDefault                           *widget.Check
+	store                                  *queueStore
+	parallel                               *parallelEntry
+	app                                    fyne.App
+	win                                    fyne.Window
+	media, quality, audioFormat, subtitles *widget.Select
+	codec                                  *widget.Select
+	subtitleLanguages                      string
+	folder                                 string
+	folderButton                           *widget.Button
+	entry                                  *widget.Entry
+	count, empty                           *widget.Label
+	list                                   *downloadList
+	placeholder                            *fyne.Container
+	showAll                                func()
+	filter                                 string
+	jobs, visible                          queue
+	closing                                bool
+	banner                                 *fyne.Container
+	search                                 *widget.Entry
+	reverse                                bool
+	recordLink                             func(string)
 }
 
 // Run initializes portable storage before Fyne opens its preferences.

@@ -180,6 +180,7 @@ func TestRestartQueue(t *testing.T) {
 	w.parallel.SetText("1")
 	w.jobs = nil
 	w.restoreQueue()
+	d.Format = "Auto" // Old MKV preferences no longer override the source container.
 	if len(w.jobs) != 6 || w.parallel.Text != "25" || w.jobs[1].download != d || w.jobs[1].state != waiting || w.jobs[2].state != waiting || w.jobs[3].status != "offline" || w.jobs[4].state != paused || w.jobs[5].state != canceled {
 		t.Fatal("incomplete restore")
 	}

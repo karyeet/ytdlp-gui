@@ -77,7 +77,7 @@ func TestDesktopQueue(t *testing.T) {
 	}
 	finish()
 	for _, j := range w.jobs {
-		if j.cover == nil || j.meta.Height != 360 || j.Subtitles != "" || j.Format != "MP4" {
+		if j.cover == nil || j.meta.Height != 360 || j.Subtitles != "" || j.Format != "Auto" {
 			t.Fatal("missing artwork, resolution or wrong defaults")
 		}
 	}

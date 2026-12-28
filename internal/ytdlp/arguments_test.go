@@ -65,10 +65,7 @@ func TestArguments(t *testing.T) {
 }
 
 func TestVideoDefaults(t *testing.T) {
-	if !slices.Equal(VideoFormats, []string{"MP4", "MKV"}) {
-		t.Errorf("unexpected video formats %v", VideoFormats)
-	}
-	for _, format := range []string{"MP4", "MKV"} {
+	for _, format := range []string{"Auto", "MP4", "MKV"} {
 		d := Request{Link: "https://example.org/video", Folder: t.TempDir(), Media: "Video", Quality: "Best", Format: format, Subtitles: "en"}
 		args, err := d.Arguments("ffmpeg")
 		if err != nil {
@@ -137,7 +134,7 @@ func TestCodecPreference(t *testing.T) {
 	for _, codec := range []string{"Automatic", "Compatibility", "Efficiency", "Highest bitrate"} {
 		d.Codec = codec
 		_, err := d.Arguments("ffmpeg")
-		if (err == nil) != (codec != "Automatic") {
+		if err != nil {
 			t.Errorf("Auto container with %s: %v", codec, err)
 		}
 	}
@@ -150,6 +147,21 @@ func TestCodecPreference(t *testing.T) {
 		d.Codec = bad
 		if _, err := d.Arguments("ffmpeg"); err == nil {
 			t.Errorf("accepted unknown codec preference %q", bad)
+		}
+	}
+}
+
+func TestLegacyVideoContainersAreIgnored(t *testing.T) {
+	d := Request{Link: "https://example.org/movie", Folder: t.TempDir(), Media: "Video", Quality: "Best", Codec: "Automatic", Format: "Auto"}
+	want, err := d.Arguments("ffmpeg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"MP4", "MKV"} {
+		d.Format = format
+		got, err := d.Arguments("ffmpeg")
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("legacy %s override: %v, %v", format, got, err)
 		}
 	}
 }

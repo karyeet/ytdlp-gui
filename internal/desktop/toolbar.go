@@ -21,14 +21,14 @@ func (w *window) toolbar() fyne.CanvasObject {
 	paste.Importance = widget.HighImportance
 	w.quality = widget.NewSelect(ytdlp.Qualities, nil)
 	w.quality.SetSelectedIndex(0)
-	w.format = widget.NewSelect(ytdlp.VideoFormats, nil)
+	w.audioFormat = widget.NewSelect(ytdlp.AudioFormats, nil)
+	w.audioFormat.SetSelectedIndex(0)
 	w.codec = widget.NewSelect(ytdlp.CodecFormats, nil)
 	w.codec.PlaceHolder = "Highest bitrate"
 	w.codec.SetSelectedIndex(0)
 	w.codec.SetSelected(w.app.Preferences().String("codec"))
 	w.codec.OnChanged = func(value string) {
 		w.app.Preferences().SetString("codec", value)
-		w.updateFormat()
 	}
 	w.subtitles = widget.NewSelect([]string{"None", "Languages"}, nil)
 	w.subtitles.PlaceHolder = "Languages"
@@ -36,19 +36,20 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.subtitles.SetSelected("None")
 	w.media = widget.NewSelect(ytdlp.MediaTypes, func(media string) {
 		if media == "Audio" {
+			w.audioFormat.Show()
 			w.quality.Disable()
 			w.codec.Disable()
 			w.subtitles.Disable()
 		} else {
+			w.audioFormat.Hide()
 			w.quality.Enable()
 			w.codec.Enable()
 			w.subtitles.Enable()
 		}
-		w.updateFormat()
 	})
 	w.media.PlaceHolder = "Video"
 	w.quality.PlaceHolder = "2160p"
-	w.format.PlaceHolder = "Original"
+	w.audioFormat.PlaceHolder = "Original"
 	w.media.SetSelectedIndex(0)
 	w.folder = restorePath(w.app.Preferences().String("folder"))
 	if !validate.LocalPath(w.folder) {
@@ -64,7 +65,7 @@ func (w *window) toolbar() fyne.CanvasObject {
 	w.updateFolderLabel()
 	folder.OnTapped = w.chooseFolder
 	open := quietButton("", theme.FolderOpenIcon(), func() { w.openFolder(w.folder) })
-	controls := container.New(layout.NewCustomPaddedHBoxLayout(2), paste, layout.NewSpacer(), w.media, caption("Quality"), w.quality, w.format, caption("Subtitles"), w.subtitles, caption("Save to"), folder, layout.NewSpacer(), open)
+	controls := container.New(layout.NewCustomPaddedHBoxLayout(2), paste, layout.NewSpacer(), w.media, caption("Quality"), w.quality, w.audioFormat, caption("Subtitles"), w.subtitles, caption("Save to"), folder, layout.NewSpacer(), open)
 	return container.NewPadded(container.NewPadded(controls))
 }
 
@@ -72,17 +73,4 @@ func caption(text string) *widget.Label {
 	label := widget.NewLabel(text)
 	label.Importance = widget.LowImportance
 	return label
-}
-
-func (w *window) updateFormat() {
-	w.format.Enable()
-	w.format.Options = ytdlp.VideoFormats
-	if w.media.Selected == "Audio" {
-		w.format.Options = ytdlp.AudioFormats
-	} else if ytdlp.AutoContainer(w.codec.Selected) {
-		w.format.Options = []string{"Auto"}
-		w.format.Disable()
-	}
-	w.format.SetSelectedIndex(0)
-	w.format.Refresh()
 }
