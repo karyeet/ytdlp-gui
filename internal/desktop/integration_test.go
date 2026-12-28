@@ -316,8 +316,15 @@ func TestDesktopCodecFormats(t *testing.T) {
 		{"Compatibility", "Best", "avc", choices},
 		{"Compatibility", "Best", "aac", audioChoices},
 		{"Compatibility", "Best", "opus", []map[string]any{audioChoices[1], choices[1], choices[2]}},
-		{"Compatibility", "Best", "hevc", choices[1:4]},
-		{"Compatibility", "Best", "hevc-opus", []map[string]any{stream("hevc-opus", "hev1", "opus", 720, 2300), choices[2]}},
+		// VP9 wins even when HEVC comes with AAC and a higher bitrate.
+		{"Compatibility", "Best", "vp9", choices[1:4]},
+		{"Compatibility", "Best", "vp9", []map[string]any{
+			choices[1],
+			stream("vp9", "vp09.00.41.08", "none", 720, 2200),
+			stream("opus-audio", "none", "opus", 0, 140),
+		}},
+		{"Compatibility", "Best", "hevc", []map[string]any{choices[1], choices[3]}},
+		{"Compatibility", "Best", "hevc-opus", []map[string]any{stream("hevc-opus", "hev1", "opus", 720, 2300), choices[3]}},
 		{"Compatibility", "Best", "unknown", []map[string]any{{"vcodec": "unknown", "acodec": "unknown", "height": 720, "ext": "mp4", "url": "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(codecSample("unknown", "avc1", "mp4a"))}}},
 		{"Compatibility", "Best", "vp9", choices[2:4]},
 		{"Compatibility", "Best", "av1", choices[3:4]},

@@ -59,7 +59,7 @@ func compatibilitySelector(limit string) string {
 		return "bv*" + video + "+ba/b" + video
 	}
 	return strings.Join([]string{
-		withAAC(avc), original(avc), withAAC(hevc), original(hevc),
-		original(vp9), original(av1), original(""),
+		withAAC(avc), original(avc), original(vp9),
+		withAAC(hevc), original(hevc), original(av1), original(""),
 	}, "/")
 }
