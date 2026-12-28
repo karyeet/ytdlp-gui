@@ -467,3 +467,66 @@ func TestDesktopMissingCodec(t *testing.T) {
 		})
 	}
 }
+
+func TestDesktopOriginalAudioContainer(t *testing.T) {
+	usePackagedTools(t)
+	data := codecSample("opus", "none", "opus")
+	loadFixture(t, map[string]any{
+		"extractor": "generic", "extractor_key": "Generic", "id": "test", "title": "Test", "ext": "m4a", "vcodec": "none", "acodec": "opus",
+		"url": "data:audio/mp4;base64," + base64.StdEncoding.EncodeToString(data),
+	})
+	w, finish := downloadWindow(t)
+	w.media.SetSelected("Audio")
+	w.format.SetSelected("Original")
+	submitLink(t, w)
+	finish()
+	path := w.jobs[0].file
+	if filepath.Ext(path) != ".mka" {
+		t.Fatalf("wanted original Opus in MKA, got %q", path)
+	}
+	probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name:format=format_name", "-of", "default=nw=1:nk=1", path)
+	out, err := probe.Output()
+	if err != nil || !slices.Equal(strings.Fields(string(out)), []string{"opus", "matroska,webm"}) {
+		t.Fatalf("expected Matroska audio: %q, %v", out, err)
+	}
+}
+
+// The provider advertises only the first audio stream. Check that a
+// second Opus stream and embedded MP4 captions both survive the move.
+func TestDesktopSecondaryAudio(t *testing.T) {
+	usePackagedTools(t)
+	dir := t.TempDir()
+	files := map[string][]byte{
+		"primary.mp4":   codecSample("clean", "avc1", "mp4a"),
+		"secondary.mp4": codecSample("opus", "none", "opus"),
+		"captions.srt":  []byte("1\n00:00:00,000 --> 00:00:00,750\nHello\n\n"),
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffmpeg"+tools.ExecutableSuffix), "-v", "error", "-nostdin", "-i", "primary.mp4", "-i", "secondary.mp4", "-i", "captions.srt", "-map", "0:v", "-map", "0:a", "-map", "1:a", "-map", "2:s", "-c", "copy", "-c:s", "mov_text", "movie.mp4")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "movie.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadFixture(t, map[string]any{
+		"extractor": "generic", "extractor_key": "Generic", "id": "multi", "title": "Movie", "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a",
+		"url": "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(data),
+	})
+	w, finish := downloadWindow(t)
+	w.codec.SetSelected("Compatibility")
+	submitLink(t, w)
+	finish()
+	path := w.jobs[0].file
+	probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name:format=format_name", "-of", "default=nw=1:nk=1", path)
+	out, err := probe.Output()
+	if err != nil || filepath.Ext(path) != ".mkv" || !slices.Equal(strings.Fields(string(out)), []string{"h264", "aac", "opus", "subrip", "matroska,webm"}) {
+		t.Fatalf("unexpected movie %s: %q, %v", path, out, err)
+	}
+}

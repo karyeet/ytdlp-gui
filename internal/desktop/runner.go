@@ -161,9 +161,11 @@ func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, bin, dir string
 	}
 	if d.Media == "Video" {
 		result, err = d.finishVideo(ctx, bin, dir, result)
-		if err != nil {
-			return err
-		}
+	} else {
+		result, err = d.finishAudio(ctx, bin, dir, result)
+	}
+	if err != nil {
+		return err
 	}
 	saved, err := publishMedia(dir, d.Folder, result)
 	if err == nil {

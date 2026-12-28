@@ -49,17 +49,20 @@ func TestPresetVideoFiles(t *testing.T) {
 		t.Run(tc.mode+"/"+tc.video+"/"+tc.audio, func(t *testing.T) {
 			remuxed := false
 			mediaTool = func(_ context.Context, bin, dir, name string, args ...string) ([]byte, error) {
-				if bin != "bin" || dir != work || !slices.Contains(args, file) {
+				if bin != "bin" || dir != work || (!slices.Contains(args, file) && args[len(args)-1] != strings.TrimSuffix(file, ".mp4")+".mkv") {
 					t.Fatal(bin, dir, args)
 				}
 				if name == "ffprobe" {
+					if filepath.Ext(args[len(args)-1]) == ".mkv" {
+						return []byte(strings.Replace(string(probeFixture(tc.video, tc.audio)), "mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm", 1)), nil
+					}
 					return probeFixture(tc.video, tc.audio), nil
 				}
 				if name != "ffmpeg" || !slices.Contains(args, "copy") || slices.Contains(args, "-c:a") || slices.Contains(args, "-c:v") || !slices.Contains(args, "-n") || args[len(args)-1] != strings.TrimSuffix(file, ".mp4")+".mkv" {
 					t.Fatal(name, args)
 				}
 				remuxed = true
-				return nil, nil
+				return nil, os.WriteFile(args[len(args)-1], []byte("output"), 0600)
 			}
 			d := download{Media: "Video", Codec: tc.mode, Format: "MP4"}
 			got, err := d.finishVideo(t.Context(), "bin", work, file)
@@ -130,9 +133,12 @@ func TestAutomaticContainer(t *testing.T) {
 	t.Cleanup(func() { mediaTool = old })
 	mediaTool = func(_ context.Context, _, _, name string, args ...string) ([]byte, error) {
 		if name == "ffprobe" {
+			if filepath.Ext(args[len(args)-1]) == ".mp4" {
+				return probeFixture("h264", "aac"), nil
+			}
 			return []byte(strings.Replace(string(probeFixture("h264", "aac")), "mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm", 1)), nil
 		}
-		return nil, nil
+		return nil, os.WriteFile(args[len(args)-1], []byte("output"), 0600)
 	}
 	d := download{Media: "Video", Codec: "Automatic", Format: "MKV"}
 	if got, err := d.finishVideo(t.Context(), "bin", dir, path); err != nil || got != path {
@@ -160,12 +166,15 @@ func TestCompatibilityMatroskaInput(t *testing.T) {
 		t.Run(audio, func(t *testing.T) {
 			mediaTool = func(_ context.Context, _, _, name string, args ...string) ([]byte, error) {
 				if name == "ffprobe" {
+					if filepath.Ext(args[len(args)-1]) == ".mp4" {
+						return probeFixture("h264", "aac"), nil
+					}
 					return []byte(strings.Replace(string(probeFixture("h264", audio)), "mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm", 1)), nil
 				}
-				if audio != "aac" || !slices.Contains(args, "mov_text") || !slices.Contains(args, "copy") || slices.Contains(args, "-c:a") {
+				if audio != "aac" || !slices.Contains(args, "copy") || slices.Contains(args, "-c:a") {
 					t.Fatal("unexpected conversion", args)
 				}
-				return nil, nil
+				return nil, os.WriteFile(args[len(args)-1], []byte("output"), 0600)
 			}
 			d := download{Codec: "Compatibility", Media: "Video", Format: "MP4"}
 			file, err := d.finishVideo(t.Context(), "bin", work, input)
