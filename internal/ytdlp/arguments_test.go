@@ -74,7 +74,7 @@ func TestVideoDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for flag, want := range map[string]string{"--merge-output-format": strings.ToLower(format), "--remux-video": strings.ToLower(format), "--sub-langs": "en(?:-.*)?"} {
+		for flag, want := range map[string]string{"--merge-output-format": "mkv", "--remux-video": "mkv", "--sub-langs": "en(?:-.*)?"} {
 			if i := slices.Index(args, flag); i < 0 || args[i+1] != want {
 				t.Errorf("%s missing %s %s", format, flag, want)
 			}

@@ -14,7 +14,9 @@ func (d Request) videoArguments() []string {
 	}
 	format := strings.ToLower(d.Format)
 	merge, remux := format, format
-	if AutoContainer(d.Codec) {
+	// Even Automatic may receive VP9 inside MP4. Avoid rewriting those
+	// tracks in MP4 until the result has been inspected.
+	if AutoContainer(d.Codec) || d.Format == "MP4" {
 		// Ask yt-dlp to use its codec table for separate tracks. Preserve
 		// existing MP4 files for inspection and convert other containers to MKV.
 		merge, remux = "mp4/mkv", "mp4>mp4/mkv"

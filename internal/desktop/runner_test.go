@@ -219,7 +219,22 @@ func writeCover(path string) bool {
 	return png.Encode(f, image.NewRGBA(image.Rect(0, 0, 640, 240))) == nil
 }
 
+// The downloader fixture writes short marker strings. Supply the matching
+// probe result for tests that exercise queue and subprocess behavior.
 func stubTool(t *testing.T, mode string) string {
+	t.Helper()
+	old := mediaTool
+	t.Cleanup(func() { mediaTool = old })
+	mediaTool = func(_ context.Context, _, _, tool string, _ ...string) ([]byte, error) {
+		if tool != "ffprobe" {
+			return nil, errors.New("unexpected conversion of fixture")
+		}
+		return probeFixture("h264", "aac"), nil
+	}
+	return stubDownloader(t, mode)
+}
+
+func stubDownloader(t *testing.T, mode string) string {
 	t.Helper()
 	dir := t.TempDir()
 	name := "yt-dlp"

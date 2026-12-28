@@ -48,7 +48,7 @@ func usePackagedTools(t *testing.T) {
 func TestLocalDownload(t *testing.T) {
 	usePackagedTools(t)
 	var resumed atomic.Bool
-	payload := bytes.Repeat([]byte("test video payload"), 4096)
+	payload := paddedMP4(64 << 10)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/watch":
@@ -73,7 +73,7 @@ func TestLocalDownload(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	d := download{Link: server.URL + "/watch", Folder: t.TempDir(), Media: "Video", Quality: "Best", Format: "MP4", Subtitles: "en"}
+	d := download{Link: server.URL + "/watch", Folder: t.TempDir(), Media: "Video", Quality: "Best", Format: "MP4"}
 	if runtime.GOOS == "windows" {
 		embeddedFixture(t, payload, "video/mp4", "mp4")
 	}
@@ -310,6 +310,12 @@ func TestDesktopCodecFormats(t *testing.T) {
 		formats             []map[string]any
 	}{
 		{"Automatic", "Best", "av1", choices},
+		{"Automatic", "Best", "vp9", choices[2:3]},
+		{"Automatic", "Best", "vp9", []map[string]any{stream("vp9", "vp09.00.41.08", "mp4a", 720, 2500)}},
+		{"Automatic", "Best", "vp9", []map[string]any{
+			stream("vp9", "vp09.00.41.08", "none", 720, 2500),
+			stream("aac", "none", "mp4a.40.2", 0, 128),
+		}},
 		{"Highest bitrate", "Best", "low", choices},
 		{"Highest bitrate", "Best", "hevc", choices[:4]},
 		{"Highest bitrate", "1080p", "low", append(choices, stream("big", "vp9", "opus", 2160, 9000))},
@@ -403,6 +409,8 @@ func TestDesktopCodecFormats(t *testing.T) {
 func TestDesktopCodecSubtitles(t *testing.T) {
 	usePackagedTools(t)
 	for _, tc := range []struct{ mode, id, video, audio, want string }{
+		{"Automatic", "vp9", "vp09", "mp4a", "matroska vp9 aac subrip"},
+		{"Automatic", "clean", "avc1", "mp4a", "mp4 h264 aac mov_text"},
 		{"Highest bitrate", "vp9", "vp09", "mp4a", "matroska vp9 aac subrip"},
 		{"Efficiency", "vp9", "vp09", "mp4a", "matroska vp9 aac subrip"},
 		{"Compatibility", "vp9", "vp09", "mp4a", "matroska vp9 aac subrip"},

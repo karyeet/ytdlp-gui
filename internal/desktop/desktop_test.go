@@ -362,6 +362,14 @@ func TestQueueCodecFormat(t *testing.T) {
 		if w.jobs[i].Codec != want || restored[i].Codec != want {
 			t.Errorf("job %d lost format %q before or after restart", i, want)
 		}
+		if want == "" {
+			want = "Automatic"
+		}
+		for _, j := range []*item{w.jobs[i], restored[i]} {
+			if !strings.Contains(j.description(), want) {
+				t.Errorf("job %d should show %q, got %q", i, want, j.description())
+			}
+		}
 	}
 	if restored[1].Format != "Auto" || restored[3].Format != "Auto" {
 		t.Fatal("incorrect containers after restart")

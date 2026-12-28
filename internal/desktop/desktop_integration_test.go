@@ -60,7 +60,7 @@ func submitLink(t *testing.T, w *window) {
 
 func TestDesktopQueue(t *testing.T) {
 	usePackagedTools(t)
-	payload := bytes.Repeat([]byte("movie"), 1024)
+	payload := codecSample("movie", "avc1", "mp4a")
 	embeddedFixture(t, payload, "video/mp4", "mp4")
 	w, finish := downloadWindow(t)
 	clip := test.NewClipboard()
@@ -120,7 +120,8 @@ func TestDesktopQueue(t *testing.T) {
 
 func TestDesktopRetry(t *testing.T) {
 	usePackagedTools(t)
-	embeddedFixture(t, []byte("recovered"), "video/mp4", "mp4")
+	payload := codecSample("recovered", "avc1", "mp4a")
+	embeddedFixture(t, payload, "video/mp4", "mp4")
 	// Make the first attempt read a missing input. The actual yt-dlp process
 	// must fail, release its slot and run again on the real backoff timer.
 	command := downloaderCommand
@@ -162,7 +163,7 @@ func TestDesktopRetry(t *testing.T) {
 	if j.state != completed || attempts.Load() != 2 {
 		t.Fatal("failed to recover", j.status)
 	}
-	checkFile(t, j.file, "recovered")
+	checkFile(t, j.file, string(payload))
 }
 
 func selectLanguages(t *testing.T, w *window, languages string) {
@@ -185,7 +186,7 @@ func TestDesktopPauseResume(t *testing.T) {
 		t.Skip("AppContainer blocks loopback. Windows exercises resume with the process fixture")
 	}
 	usePackagedTools(t)
-	data := bytes.Repeat([]byte("0123456789abcdef"), 128*1024)
+	data := paddedMP4(2 << 20)
 	var resumed atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -321,15 +322,17 @@ func TestLiveYouTube(t *testing.T) {
 	if !j.canDeleteFile() {
 		t.Fatal("saved file identity could not be verified")
 	}
-	if filepath.Ext(j.file) != ".mp4" || j.bytes == 0 {
-		t.Fatal("expected a nonempty MP4")
+	ext := filepath.Ext(j.file)
+	if (ext != ".mp4" && ext != ".mkv") || j.bytes == 0 {
+		t.Fatal("expected a nonempty MP4 or MKV")
 	}
 	probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix),
-		"-v", "error", "-show_entries", "stream=codec_type,height", "-of", "json", j.file)
+		"-v", "error", "-show_entries", "stream=codec_type,codec_name,height", "-of", "json", j.file)
 	out, err := probe.Output()
 	var result struct {
 		Streams []struct {
 			Type   string `json:"codec_type"`
+			Codec  string `json:"codec_name"`
 			Height int
 		}
 	}
@@ -342,6 +345,9 @@ func TestLiveYouTube(t *testing.T) {
 		case "audio":
 			audio = true
 		case "video":
+			if stream.Codec == "vp9" && ext != ".mkv" {
+				t.Fatal("VP9 was saved outside MKV")
+			}
 			if stream.Height <= 0 || stream.Height > 360 {
 				t.Fatal("video does not respect the quality selection")
 			}
@@ -351,7 +357,7 @@ func TestLiveYouTube(t *testing.T) {
 	if !audio || height == 0 {
 		t.Fatal("expected both video and audio")
 	}
-	t.Logf("Verified MP4 with audio and %dp video (%d bytes)", height, j.bytes)
+	t.Logf("Verified download with audio and %dp video (%d bytes)", height, j.bytes)
 }
 
 // Downloader messages may include signed media URLs. Only emit fixed labels.

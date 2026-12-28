@@ -69,6 +69,9 @@ func TestScratchAndPublishFailures(t *testing.T) {
 	if _, err := publishMedia(base, out, base+string(os.PathSeparator)+".."+string(os.PathSeparator)+"video.mp4"); err == nil {
 		t.Fatal("escape")
 	}
+	if _, err := publishMedia(base, out, filepath.Join(base, "missing.mkv")); err == nil {
+		t.Fatal("published missing remux result")
+	}
 	if _, err := publishMedia(base, out, filepath.Join(base, "bad.cmd")); err == nil {
 		t.Fatal("executable file allowed")
 	}

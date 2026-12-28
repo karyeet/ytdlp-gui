@@ -106,12 +106,33 @@ func TestRowMetadata(t *testing.T) {
 			t.Errorf("missing %s in %s", field, line)
 		}
 	}
-	if strings.Contains(line, "Auto") || strings.Contains(line, "Best") {
+	if strings.Contains(line, "  ·  Auto  ·  ") || strings.Contains(line, "Best") {
 		t.Fatal("show actual format and resolution when known")
 	}
 	j.Media = "Audio"
 	if line = j.description(); strings.Contains(line, "fps") || strings.Contains(line, "1080p") {
 		t.Error("video details in audio row")
+	}
+}
+
+func TestRowShowsSavedProfile(t *testing.T) {
+	w := desktop(t)
+	w.win.Resize(fyne.NewSize(800, 540))
+	w.codec.SetSelected("Efficiency")
+	j := &item{
+		state: completed, title: "Music", file: "Music.mkv",
+		download: download{Media: "Video", Codec: "Compatibility", Format: "Auto", Quality: "Best"},
+		meta:     ytdlp.Metadata{Uploader: strings.Repeat("uploader ", 40)},
+	}
+	w.jobs = queue{j}
+	w.refresh()
+	rendered := test.RenderToMarkup(w.win.Canvas())
+	if !strings.Contains(rendered, "Compatibility") || !strings.Contains(rendered, "MKV") || strings.Contains(j.description(), "Efficiency") {
+		t.Fatal("missing saved profile or final container", j.description())
+	}
+	j.Media = "Audio"
+	if strings.Contains(j.description(), "Compatibility") {
+		t.Fatal("audio inherited a disabled video profile")
 	}
 }
 

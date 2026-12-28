@@ -8,6 +8,15 @@ import (
 	"strings"
 )
 
+// Keep the MP4 parseable while providing enough bytes to test range requests.
+// A zero-size free box extends through the end of the file.
+func paddedMP4(size int) []byte {
+	data := make([]byte, size)
+	n := copy(data, codecSample("resume", "avc1", "mp4a"))
+	copy(data[n+4:], "free")
+	return data
+}
+
 // Build tiny ISO BMFF samples entirely in memory. One synthetic packet per
 // track exercises demux, stream selection and stream copy, not decoding.
 // Put the ID in a packet so we can identify it even after remux to Matroska.

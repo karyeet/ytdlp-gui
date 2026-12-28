@@ -47,14 +47,8 @@ type videoInfo struct {
 
 func (d download) finishVideo(ctx context.Context, bin, dir, path string) (string, error) {
 	ext := strings.ToLower(filepath.Ext(path))
-	if !ytdlp.AutoContainer(d.Codec) {
-		if ext != "."+strings.ToLower(d.Format) {
-			return "", fmt.Errorf("Expected %s video. The file was not saved.", d.Format)
-		}
-		return path, nil
-	}
 	if !validate.OutputPath(dir, path) || (ext != ".mp4" && ext != ".mkv") {
-		return "", errors.New("Invalid video output path.")
+		return "", errors.New("Expected an MP4 or MKV video in the download directory.")
 	}
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
 		return "", errors.New("Missing or invalid video.")
@@ -75,13 +69,14 @@ func (d download) finishVideo(ctx context.Context, bin, dir, path string) (strin
 	if err != nil {
 		return "", err
 	}
-	// MP4 may already contain VP9. Conversely a compatible source may
-	// have been staged as MKV for subtitle embedding. Copy both media tracks.
+	// Automatic treats MP4 as a preference and honors an explicit MKV
+	// selection. Other profiles decide independently of old queue settings.
+	preferMP4 := d.Format == "MP4"
+	if ytdlp.AutoContainer(d.Codec) {
+		preferMP4 = d.Codec == "Compatibility" || ext == ".mp4"
+	}
 	target, subtitle := ".mkv", "srt"
-	if !needsMKV {
-		if d.Codec != "Compatibility" {
-			return path, nil
-		}
+	if preferMP4 && !needsMKV {
 		target, subtitle = ".mp4", "mov_text"
 	}
 	if target == ext {
@@ -89,7 +84,7 @@ func (d download) finishVideo(ctx context.Context, bin, dir, path string) (strin
 	}
 	dest := strings.TrimSuffix(path, filepath.Ext(path)) + target
 	_, err = mediaTool(ctx, bin, dir, "ffmpeg", "-nostdin", "-v", "error", "-n", "-i", path,
-		"-map", "0:v", "-map", "0:a?", "-map", "0:s?", "-c", "copy", "-c:s", subtitle, dest)
+		"-map", "0:v?", "-map", "0:a?", "-map", "0:s?", "-c", "copy", "-c:s", subtitle, dest)
 	if err != nil {
 		return "", fmt.Errorf("Could not remux video to %s: %w", strings.ToUpper(target[1:]), err)
 	}
@@ -97,7 +92,7 @@ func (d download) finishVideo(ctx context.Context, bin, dir, path string) (strin
 }
 
 func (info videoInfo) check(mode string) (bool, error) {
-	var video, needsMKV bool
+	var video, audio, needsMKV bool
 	for _, track := range info.Streams {
 		switch track.Kind {
 		case "video":
@@ -109,12 +104,14 @@ func (info videoInfo) check(mode string) (bool, error) {
 				needsMKV = true
 			}
 		case "audio":
+			audio = true
 			if track.Codec != "aac" {
 				needsMKV = true
 			}
 		}
 	}
-	if !video {
+	// Automatic also supports an audio-only source in a media container.
+	if !video && (!audio || ytdlp.AutoContainer(mode)) {
 		return false, errors.New("Downloaded file has no video track.")
 	}
 	return needsMKV, nil

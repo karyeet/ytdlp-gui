@@ -23,6 +23,9 @@ func TestPresetVideoFiles(t *testing.T) {
 	old := mediaTool
 	t.Cleanup(func() { mediaTool = old })
 	for _, tc := range []struct{ mode, video, audio, want string }{
+		{"", "vp9", "aac", ".mkv"},
+		{"Automatic", "vp9", "aac", ".mkv"},
+		{"Automatic", "h264", "aac", ".mp4"},
 		{"Compatibility", "h264", "aac", ".mp4"},
 		{"Compatibility", "h264", "opus", ".mkv"},
 		{"Compatibility", "h264", "", ".mp4"},
@@ -58,7 +61,7 @@ func TestPresetVideoFiles(t *testing.T) {
 				remuxed = true
 				return nil, nil
 			}
-			d := download{Media: "Video", Codec: tc.mode, Format: "MKV"}
+			d := download{Media: "Video", Codec: tc.mode, Format: "MP4"}
 			got, err := d.finishVideo(t.Context(), "bin", work, file)
 			if (err != nil) != (tc.want == "") || filepath.Ext(got) != tc.want || remuxed != (tc.want == ".mkv") {
 				t.Fatalf("got %q, remux %v, err %v", got, remuxed, err)
@@ -117,6 +120,34 @@ func TestPresetFailures(t *testing.T) {
 	}
 }
 
+func TestAutomaticContainer(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "source.mkv")
+	if err := os.WriteFile(path, []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := mediaTool
+	t.Cleanup(func() { mediaTool = old })
+	mediaTool = func(_ context.Context, _, _, name string, args ...string) ([]byte, error) {
+		if name == "ffprobe" {
+			return []byte(strings.Replace(string(probeFixture("h264", "aac")), "mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm", 1)), nil
+		}
+		return nil, nil
+	}
+	d := download{Media: "Video", Codec: "Automatic", Format: "MKV"}
+	if got, err := d.finishVideo(t.Context(), "bin", dir, path); err != nil || got != path {
+		t.Fatal("lost manual MKV", got, err)
+	}
+	d.Format = "MP4"
+	if got, err := d.finishVideo(t.Context(), "bin", dir, path); err != nil || got != filepath.Join(dir, "source.mp4") {
+		t.Fatal("compatible video should use MP4", got, err)
+	}
+	mediaTool = func(context.Context, string, string, string, ...string) ([]byte, error) { return nil, os.ErrPermission }
+	if _, err := d.finishVideo(t.Context(), "bin", dir, path); err == nil {
+		t.Fatal("published unverified video")
+	}
+}
+
 func TestCompatibilityMatroskaInput(t *testing.T) {
 	old := mediaTool
 	t.Cleanup(func() { mediaTool = old })
@@ -150,7 +181,7 @@ func TestCompatibilityMatroskaInput(t *testing.T) {
 }
 
 func TestPresetRunner(t *testing.T) {
-	path := stubTool(t, "save")
+	path := stubDownloader(t, "save")
 	bin := filepath.Dir(path)
 	// A signed yt-dlp update can live in a different folder. Only the
 	// verified bundle directory may supply FFmpeg and ffprobe.
