@@ -65,7 +65,7 @@ func TestPresetVideoFiles(t *testing.T) {
 				return nil, os.WriteFile(args[len(args)-1], []byte("output"), 0600)
 			}
 			d := download{Media: "Video", Codec: tc.mode, Format: "MP4"}
-			got, err := d.finishVideo(t.Context(), "bin", work, file)
+			got, err := d.finishVideo(t.Context(), "bin", work, file, true)
 			if (err != nil) != (tc.want == "") || filepath.Ext(got) != tc.want || remuxed != (tc.want == ".mkv") {
 				t.Fatalf("got %q, remux %v, err %v", got, remuxed, err)
 			}
@@ -97,7 +97,7 @@ func TestPresetFailures(t *testing.T) {
 		}
 	}
 	for _, path := range []string{filepath.Join(work, "missing.mp4"), filepath.Join(t.TempDir(), "bad.mp4"), filepath.Join(work, "bad.exe")} {
-		if _, err := d.finishVideo(t.Context(), "bin", work, path); err == nil {
+		if _, err := d.finishVideo(t.Context(), "bin", work, path, true); err == nil {
 			t.Fatal("accepted", path)
 		}
 	}
@@ -108,7 +108,7 @@ func TestPresetFailures(t *testing.T) {
 			}
 			return data, nil
 		}
-		if _, err := d.finishVideo(t.Context(), "bin", work, file); err == nil {
+		if _, err := d.finishVideo(t.Context(), "bin", work, file, true); err == nil {
 			t.Fatal("accepted failed probe or remux", string(data))
 		}
 	}
@@ -118,72 +118,38 @@ func TestPresetFailures(t *testing.T) {
 		}
 		return []byte(`{"format":{"format_name":"matroska,webm"},"streams":[{"codec_type":"video","codec_name":"vp9"},{"codec_type":"subtitle","codec_name":"subrip"}]}`), nil
 	}
-	if got, err := d.finishVideo(t.Context(), "bin", work, mkv); err != nil || got != mkv {
+	if got, err := d.finishVideo(t.Context(), "bin", work, mkv, false); err != nil || got != mkv {
 		t.Fatal(got, err)
 	}
 }
 
-func TestAutomaticContainer(t *testing.T) {
+func TestOriginalMatroskaStaysMatroska(t *testing.T) {
+	old := mediaTool
+	t.Cleanup(func() { mediaTool = old })
 	dir := t.TempDir()
-	path := filepath.Join(dir, "source.mkv")
-	if err := os.WriteFile(path, []byte("data"), 0600); err != nil {
+	file := filepath.Join(dir, "movie.mkv")
+	if err := os.WriteFile(file, []byte("original"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	old := mediaTool
-	t.Cleanup(func() { mediaTool = old })
-	mediaTool = func(_ context.Context, _, _, name string, args ...string) ([]byte, error) {
-		if name == "ffprobe" {
-			if filepath.Ext(args[len(args)-1]) == ".mp4" {
-				return probeFixture("h264", "aac"), nil
-			}
-			return []byte(strings.Replace(string(probeFixture("h264", "aac")), "mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm", 1)), nil
-		}
-		return nil, os.WriteFile(args[len(args)-1], []byte("output"), 0600)
-	}
-	d := download{Media: "Video", Codec: "Automatic", Format: "MKV"}
-	if got, err := d.finishVideo(t.Context(), "bin", dir, path); err != nil || got != path {
-		t.Fatal("lost manual MKV", got, err)
-	}
-	d.Format = "MP4"
-	if got, err := d.finishVideo(t.Context(), "bin", dir, path); err != nil || got != filepath.Join(dir, "source.mp4") {
-		t.Fatal("compatible video should use MP4", got, err)
-	}
-	mediaTool = func(context.Context, string, string, string, ...string) ([]byte, error) { return nil, os.ErrPermission }
-	if _, err := d.finishVideo(t.Context(), "bin", dir, path); err == nil {
-		t.Fatal("published unverified video")
-	}
-}
-
-func TestCompatibilityMatroskaInput(t *testing.T) {
-	old := mediaTool
-	t.Cleanup(func() { mediaTool = old })
-	work := t.TempDir()
-	input := filepath.Join(work, "movie.mkv")
-	if err := os.WriteFile(input, []byte("video"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	for _, audio := range []string{"aac", "opus"} {
-		t.Run(audio, func(t *testing.T) {
+	for _, tc := range []struct{ profile, format, video, audio string }{
+		{"", "MP4", "h264", "aac"},
+		{"Automatic", "MP4", "h264", "aac"},
+		{"Automatic", "MKV", "h264", "aac"},
+		{"Compatibility", "Auto", "h264", "aac"},
+		{"Compatibility", "MP4", "h264", "opus"},
+		{"Highest bitrate", "Auto", "hevc", "aac"},
+		{"Efficiency", "Auto", "av1", "aac"},
+	} {
+		t.Run(tc.profile+"/"+tc.format, func(t *testing.T) {
 			mediaTool = func(_ context.Context, _, _, name string, args ...string) ([]byte, error) {
-				if name == "ffprobe" {
-					if filepath.Ext(args[len(args)-1]) == ".mp4" {
-						return probeFixture("h264", "aac"), nil
-					}
-					return []byte(strings.Replace(string(probeFixture("h264", audio)), "mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm", 1)), nil
+				if name != "ffprobe" || args[len(args)-1] != file {
+					t.Fatalf("unexpected conversion: %s %v", name, args)
 				}
-				if audio != "aac" || !slices.Contains(args, "copy") || slices.Contains(args, "-c:a") {
-					t.Fatal("unexpected conversion", args)
-				}
-				return nil, os.WriteFile(args[len(args)-1], []byte("output"), 0600)
+				return testStreams("matroska,webm", "video/"+tc.video, "audio/"+tc.audio), nil
 			}
-			d := download{Codec: "Compatibility", Media: "Video", Format: "MP4"}
-			file, err := d.finishVideo(t.Context(), "bin", work, input)
-			want := input
-			if audio == "aac" {
-				want = filepath.Join(work, "movie.mp4")
-			}
-			if err != nil || file != want {
-				t.Fatalf("wanted %s, got %s: %v", want, file, err)
+			d := download{Media: "Video", Codec: tc.profile, Format: tc.format}
+			if got, err := d.finishVideo(t.Context(), "bin", dir, file, false); err != nil || got != file {
+				t.Fatal(got, err)
 			}
 		})
 	}
@@ -254,5 +220,52 @@ func TestMediaToolSandbox(t *testing.T) {
 	data, err = mediaTool(t.Context(), bin, t.TempDir(), "ffprobe", "probe-fixture")
 	if err != nil || string(data) != string(probeFixture("vp9", "opus")) {
 		t.Fatalf("sandboxed probe output %q, error %v", data, err)
+	}
+}
+
+func TestTemporaryMKVFallback(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "movie.mkv")
+	if err := os.WriteFile(path, []byte("verified MKV"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := mediaTool
+	t.Cleanup(func() { mediaTool = old })
+	d := download{Media: "Video", Codec: "Automatic", Format: "MP4", Subtitles: "en"}
+	for _, tc := range []string{"failed", "missing audio", "cancelled"} {
+		t.Run(tc, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			attempted := false
+			mediaTool = func(_ context.Context, _, _, tool string, args ...string) ([]byte, error) {
+				file := args[len(args)-1]
+				if tool == "ffmpeg" {
+					attempted = true
+					if tc == "cancelled" {
+						cancel()
+						return nil, ctx.Err()
+					}
+					if tc == "failed" {
+						return nil, os.ErrPermission
+					}
+					return nil, os.WriteFile(file, []byte("output"), 0600)
+				}
+				if file == path {
+					return testStreams("matroska", "video/h264", "audio/aac", "subtitle/subrip"), nil
+				}
+				return testStreams("mp4", "video/h264", "subtitle/mov_text"), nil
+			}
+			got, err := d.finishVideo(ctx, "bin", dir, path, true)
+			if !attempted {
+				t.Fatal("expected a conversion attempt")
+			}
+			if tc == "cancelled" {
+				if !errors.Is(err, context.Canceled) || got != "" {
+					t.Fatal(got, err)
+				}
+			} else if err != nil || got != path {
+				t.Fatal("lost compatible MKV", got, err)
+			}
+		})
 	}
 }

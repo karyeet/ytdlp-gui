@@ -26,3 +26,18 @@ func TestProgress(t *testing.T) {
 		t.Fatalf("unexpected progress: %v, %s, %v", events, failure, err)
 	}
 }
+
+func TestVideoSourceFormat(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{
+		{`"mp4"`, true}, {`"MP4"`, true}, {`"webm"`, false}, {`"mkv"`, false}, {`"mp4.exe"`, false}, {`"mp4\\n"`, false}, {"NA", false}, {"", false},
+	} {
+		var events []Progress
+		_, err := ReadProgress(strings.NewReader("source:"+tc.value+"\nfile:\"/path/temporary.mkv\"\n"), func(p Progress) { events = append(events, p) })
+		if err != nil || len(events) != 1 || events[0].SourceMP4 != tc.want {
+			t.Errorf("source %q: %v, %v", tc.value, events, err)
+		}
+	}
+}

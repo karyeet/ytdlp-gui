@@ -265,7 +265,7 @@ func TestEmbeddedSubtitles(t *testing.T) {
 			finish()
 			j := w.jobs[0]
 			entries, err := os.ReadDir(w.folder)
-			if err != nil || len(entries) != 1 || filepath.Ext(j.file) != "."+strings.ToLower(tc.format) {
+			if err != nil || len(entries) != 1 || filepath.Ext(j.file) != ".mkv" {
 				t.Fatal("unexpected output", entries, j.file, err)
 			}
 			probe := exec.CommandContext(ctx, filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-select_streams", "s", "-show_entries", "stream_tags=language", "-of", "csv=p=0", j.file)
@@ -528,5 +528,101 @@ func TestDesktopSecondaryAudio(t *testing.T) {
 	out, err := probe.Output()
 	if err != nil || filepath.Ext(path) != ".mkv" || !slices.Equal(strings.Fields(string(out)), []string{"h264", "aac", "opus", "subrip", "matroska,webm"}) {
 		t.Fatalf("unexpected movie %s: %q, %v", path, out, err)
+	}
+}
+
+func sampleContainer(t *testing.T, mp4 []byte, ext string) []byte {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "source.mp4"), mp4, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffmpeg"+tools.ExecutableSuffix), "-nostdin", "-v", "error", "-i", "source.mp4", "-c", "copy", "source."+ext)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "source."+ext))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// The same H.264/AAC tracks in MP4 and Matroska both pass through
+// MKV for subtitles, so the post-processed filename is ambiguous.
+func TestDesktopSourceContainer(t *testing.T) {
+	usePackagedTools(t)
+	mp4 := codecSample("source", "avc1", "mp4a")
+	mkv := sampleContainer(t, mp4, "mkv")
+	for _, tc := range []struct{ profile, ext, subs, want string }{
+		{"Automatic", "mkv", "", "h264 aac matroska"},
+		{"Compatibility", "mkv", "", "h264 aac matroska"},
+		{"Automatic", "mkv", "en", "h264 aac subrip matroska"},
+		{"Compatibility", "mkv", "en", "h264 aac subrip matroska"},
+		{"Highest bitrate", "mp4", "en", "h264 aac mov_text mp4"},
+	} {
+		t.Run(tc.profile+"/"+tc.ext+"/"+tc.subs, func(t *testing.T) {
+			data, mime := mkv, "video/x-matroska"
+			if tc.ext == "mp4" {
+				data, mime = mp4, "video/mp4"
+			}
+			loadFixture(t, map[string]any{
+				"extractor": "generic", "extractor_key": "Generic", "id": "source", "title": "Source", "ext": tc.ext,
+				"vcodec": "avc1", "acodec": "mp4a", "height": 360,
+				"url":       "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data),
+				"subtitles": map[string]any{"en": []map[string]string{{"ext": "srt", "data": "1\n00:00:00,000 --> 00:00:00,750\nHello\n\n"}}},
+			})
+			w, finish := downloadWindow(t)
+			w.codec.SetSelected(tc.profile)
+			if tc.subs != "" {
+				selectLanguages(t, w, tc.subs)
+			}
+			submitLink(t, w)
+			finish()
+			checkVideoTracks(t, w.jobs[0].file, tc.ext, tc.want)
+		})
+	}
+}
+
+func TestDesktopSplitSource(t *testing.T) {
+	usePackagedTools(t)
+	for _, tc := range []struct{ ext, video, audio, want string }{
+		{"webm", "vp09", "opus", "vp9 opus matroska"},
+		{"mkv", "avc1", "mp4a", "h264 aac matroska"},
+	} {
+		t.Run(tc.ext, func(t *testing.T) {
+			video := sampleContainer(t, codecSample("split", tc.video, "none"), tc.ext)
+			audio := codecSample("audio", "none", tc.audio)
+			audioExt := "mp4"
+			if tc.audio == "opus" {
+				audioExt = "webm"
+				audio = sampleContainer(t, audio, audioExt)
+			}
+			loadFixture(t, map[string]any{
+				"extractor": "generic", "extractor_key": "Generic", "id": "split", "title": "Split",
+				"formats": []map[string]any{
+					{"format_id": "video", "vcodec": tc.video, "acodec": "none", "ext": tc.ext, "height": 720, "url": "data:video/" + tc.ext + ";base64," + base64.StdEncoding.EncodeToString(video)},
+					{"format_id": "audio", "vcodec": "none", "acodec": tc.audio, "ext": audioExt, "url": "data:audio/" + audioExt + ";base64," + base64.StdEncoding.EncodeToString(audio)},
+				}})
+			w, finish := downloadWindow(t)
+			w.codec.SetSelected("Compatibility")
+			submitLink(t, w)
+			finish()
+			checkVideoTracks(t, w.jobs[0].file, "mkv", tc.want)
+		})
+	}
+}
+
+func checkVideoTracks(t *testing.T, path, ext, want string) {
+	t.Helper()
+	probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "quiet", "-show_entries", "stream=codec_name:format=format_name", "-of", "default=nw=1:nk=1", path)
+	out, err := probe.Output()
+	// ffprobe reports a comma-separated list of aliases for the demuxer.
+	tracks := strings.Fields(string(out))
+	expected := strings.Fields(want)
+	last := len(expected) - 1
+	if err != nil || filepath.Ext(path) != "."+ext || len(tracks) != len(expected) || !slices.Equal(tracks[:last], expected[:last]) || !slices.Contains(strings.Split(tracks[last], ","), expected[last]) {
+		t.Fatalf("wanted %s in .%s, got %q in %s: %v", want, ext, out, path, err)
 	}
 }

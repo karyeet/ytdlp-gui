@@ -59,6 +59,9 @@ func (d Request) Arguments(ffmpeg string) ([]string, error) {
 		if ffmpeg == "" {
 			return nil, errors.New("Video downloads require the bundled FFmpeg.")
 		}
+		// Before merging or embedding subtitles, record the selected video
+		// stream's extension. For a combined stream, use the format itself.
+		args = append(args, "--print", "before_dl:source:%(requested_formats.0.ext,ext)j")
 		args = append(args, d.videoArguments()...)
 		if d.Subtitles != "" {
 			langs, err := LanguageSelector(d.Subtitles)

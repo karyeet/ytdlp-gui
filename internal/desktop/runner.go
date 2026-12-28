@@ -116,12 +116,13 @@ func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, bin, dir string
 	}
 	defer output.Close()
 	var result string
+	var sourceMP4 bool
 	files := 0
 	haveCover := false
 	failure, readErr := ytdlp.ReadProgress(output, func(p ytdlp.Progress) {
 		if p.File != "" {
 			files++
-			result = p.File
+			result, sourceMP4 = p.File, p.SourceMP4
 			p.File, p.Title = "", ""
 		}
 		if filepath.IsLocal(p.CoverPath) {
@@ -160,7 +161,7 @@ func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, bin, dir string
 		return errors.New("Expected one completed download.")
 	}
 	if d.Media == "Video" {
-		result, err = d.finishVideo(ctx, bin, dir, result)
+		result, err = d.finishVideo(ctx, bin, dir, result, sourceMP4)
 	} else {
 		result, err = d.finishAudio(ctx, bin, dir, result)
 	}

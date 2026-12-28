@@ -107,7 +107,7 @@ func TestVideoTrackPolicy(t *testing.T) {
 				return testStreams(format, tc.tracks...), nil
 			}
 			d := download{Media: "Video", Format: "MP4", Codec: "Automatic"}
-			got, err := d.finishVideo(t.Context(), "bin", work, input)
+			got, err := d.finishVideo(t.Context(), "bin", work, input, tc.source == "mp4")
 			if (err != nil) != (tc.want == "") || strings.TrimPrefix(filepath.Ext(got), ".") != tc.want {
 				t.Errorf("wanted %q, got %q (%v)", tc.want, got, err)
 			}
@@ -263,7 +263,7 @@ func TestRemuxSubtitleTracks(t *testing.T) {
 				return testStreams(format, tc.after...), nil
 			}
 			d := download{Format: "MP4", Codec: "Automatic"}
-			if got, err := d.finishVideo(t.Context(), "bin", work, input); err != nil || filepath.Ext(got) != "."+tc.target {
+			if got, err := d.finishVideo(t.Context(), "bin", work, input, true); err != nil || filepath.Ext(got) != "."+tc.target {
 				t.Fatal(got, err)
 			}
 		})

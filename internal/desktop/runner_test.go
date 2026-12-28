@@ -44,6 +44,7 @@ func fakeDownloader(mode string) int {
 		return 8
 	}
 	work, _ := os.Getwd()
+	emit("source", "mp4")
 	save := func() int {
 		name := "song.mp4"
 		if mode == "wrongformat" {

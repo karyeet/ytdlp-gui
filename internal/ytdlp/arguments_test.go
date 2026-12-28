@@ -13,7 +13,7 @@ func TestArgumentBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, flag := range []string{"--ignore-config", "--no-plugin-dirs", "--windows-filenames", "--no-overwrites", "before_dl:title:%(title)j", "after_move:file:%(filepath)j"} {
+	for _, flag := range []string{"--ignore-config", "--no-plugin-dirs", "--windows-filenames", "--no-overwrites", "before_dl:title:%(title)j", "before_dl:source:%(requested_formats.0.ext,ext)j", "after_move:file:%(filepath)j"} {
 		if !slices.Contains(args, flag) {
 			t.Errorf("missing %s", flag)
 		}
