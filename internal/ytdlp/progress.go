@@ -21,7 +21,7 @@ type Metadata struct {
 
 type Progress struct {
 	Title, Status, File string
-	SourceMP4           bool // Original video format, reported with the final file event.
+	Split               bool // Separate video and audio selected for this file.
 	Meta                Metadata
 	CoverPath           string
 	Cover               image.Image
@@ -34,7 +34,7 @@ func ReadProgress(r io.Reader, report func(Progress)) (string, error) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	var meter transferMeter
-	var sourceMP4 bool
+	var split bool
 	var failure string
 	for scanner.Scan() {
 		prefix, value, _ := strings.Cut(scanner.Text(), ":")
@@ -43,9 +43,8 @@ func ReadProgress(r io.Reader, report func(Progress)) (string, error) {
 			continue
 		}
 		switch prefix {
-		case "source":
-			// Only a positive MP4 identification permits MP4 output.
-			sourceMP4 = strings.EqualFold(value, `"mp4"`)
+		case "split":
+			split = value == "yes"
 		case "title", "cover", "file":
 			var text string
 			if json.Unmarshal([]byte(value), &text) != nil || text == "" {
@@ -57,7 +56,7 @@ func ReadProgress(r io.Reader, report func(Progress)) (string, error) {
 			case "cover":
 				report(Progress{CoverPath: text})
 			case "file":
-				report(Progress{File: text, SourceMP4: sourceMP4, Title: validate.DisplayText(filepath.Base(text))})
+				report(Progress{File: text, Split: split, Title: validate.DisplayText(filepath.Base(text))})
 			}
 		case "meta":
 			var m Metadata

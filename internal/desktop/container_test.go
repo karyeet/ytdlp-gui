@@ -39,7 +39,7 @@ func TestRejectBadRemux(t *testing.T) {
 		{"wrong subtitle codec", testStreams("matroska", "video/vp9", "audio/opus", "subtitle/mov_text")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stubDownloader(t, "save")
+			stubDownloader(t, "merge")
 			mediaTool = func(_ context.Context, _, _, tool string, args ...string) ([]byte, error) {
 				path := args[len(args)-1]
 				if tool == "ffmpeg" {
@@ -107,7 +107,7 @@ func TestVideoTrackPolicy(t *testing.T) {
 				return testStreams(format, tc.tracks...), nil
 			}
 			d := download{Media: "Video", Format: "MP4", Codec: "Automatic"}
-			got, err := d.finishVideo(t.Context(), "bin", work, input, tc.source == "mp4")
+			got, err := d.finishVideo(t.Context(), "bin", work, input, true)
 			if (err != nil) != (tc.want == "") || strings.TrimPrefix(filepath.Ext(got), ".") != tc.want {
 				t.Errorf("wanted %q, got %q (%v)", tc.want, got, err)
 			}

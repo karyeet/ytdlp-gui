@@ -54,16 +54,18 @@ func (d Request) Arguments(ffmpeg string) ([]string, error) {
 		if ffmpeg == "" {
 			return nil, errors.New("Video downloads require the bundled FFmpeg.")
 		}
-		// Before merging or embedding subtitles, record the selected video
-		// stream's extension. For a combined stream, use the format itself.
-		args = append(args, "--print", "before_dl:source:%(requested_formats.0.ext,ext)j")
+		// A second requested stream means yt-dlp must merge tracks.
+		// Print a fixed marker only, never the per-stream URLs.
+		args = append(args, "--print", "before_dl:split:%(requested_formats.1.ext&yes|no)s")
 		args = append(args, d.videoArguments()...)
 		if d.Subtitles != "" {
 			langs, err := LanguageSelector(d.Subtitles)
 			if err != nil {
 				return nil, err
 			}
-			args = append(args, "--embed-subs", "--sub-langs", langs, "--sub-format", "srt/vtt/ass/ttml/best", "--convert-subs", "srt")
+			// WebM accepts only WebVTT subtitles. Matroska can also carry them,
+			// and yt-dlp converts them to timed text when embedding into MP4.
+			args = append(args, "--embed-subs", "--sub-langs", langs, "--sub-format", "vtt/srt/ass/ttml/best", "--convert-subs", "vtt")
 		}
 	}
 	return append(args, "--", d.Link), nil

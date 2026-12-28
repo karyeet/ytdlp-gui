@@ -13,7 +13,7 @@ func TestArgumentBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, flag := range []string{"--ignore-config", "--no-plugin-dirs", "--windows-filenames", "--no-overwrites", "before_dl:title:%(title)j", "before_dl:source:%(requested_formats.0.ext,ext)j", "after_move:file:%(filepath)j"} {
+	for _, flag := range []string{"--ignore-config", "--no-plugin-dirs", "--windows-filenames", "--no-overwrites", "before_dl:title:%(title)j", "before_dl:split:%(requested_formats.1.ext&yes|no)s", "after_move:file:%(filepath)j"} {
 		if !slices.Contains(args, flag) {
 			t.Errorf("missing %s", flag)
 		}
@@ -43,7 +43,7 @@ func TestArgumentBoundary(t *testing.T) {
 func TestArguments(t *testing.T) {
 	d := Request{Link: "https://example.org/?a=1&b=2", Folder: filepath.Join(t.TempDir(), "my folder"), Media: "Video", Quality: "1080p", Format: "MP4"}
 	args, err := d.Arguments("ffmpeg")
-	if err != nil || !slices.Contains(args, "bv*[height<=1080]+ba/b[height<=1080]") ||
+	if err != nil || !strings.Contains(args[slices.Index(args, "-f")+1], "bv*[height<=1080]+ba/b[height<=1080]") ||
 		slices.Contains(args, d.Folder) || args[slices.Index(args, "--paths")+1] != "." || !slices.Equal(args[len(args)-2:], []string{"--", d.Link}) {
 		t.Fatalf("unexpected args %v, error %v", args, err)
 	}
@@ -51,7 +51,7 @@ func TestArguments(t *testing.T) {
 		t.Error("missing ffmpeg")
 	}
 	args, err = d.Arguments("/bin/ffmpeg")
-	if err != nil || !slices.Contains(args, "--remux-video") || !slices.Contains(args, "bv*[height<=1080]+ba/b[height<=1080]") {
+	if err != nil || slices.Contains(args, "--remux-video") || !slices.Contains(args, "--merge-output-format") {
 		t.Errorf("MP4 args %v, error %v", args, err)
 	}
 	d.Media, d.Format = "Audio", "MP3"
@@ -71,7 +71,7 @@ func TestVideoDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for flag, want := range map[string]string{"--merge-output-format": "mkv", "--remux-video": "mkv", "--sub-langs": "en(?:-.*)?"} {
+		for flag, want := range map[string]string{"--merge-output-format": "mkv", "--sub-langs": "en(?:-.*)?"} {
 			if i := slices.Index(args, flag); i < 0 || args[i+1] != want {
 				t.Errorf("%s missing %s %s", format, flag, want)
 			}
@@ -126,7 +126,7 @@ func TestCodecPreference(t *testing.T) {
 			!slices.Equal(args[len(args)-2:], []string{"--", d.Link}) {
 			t.Fatal("codec changed the quality limit, container, subtitles or URL boundary", name, args, err)
 		}
-		if args[slices.Index(args, "--remux-video")+1] != "mkv" {
+		if slices.Contains(args, "--remux-video") || args[slices.Index(args, "--merge-output-format")+1] != "mkv" {
 			t.Error("embed subtitles directly in MKV for adaptive containers")
 		}
 	}

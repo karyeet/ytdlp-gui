@@ -7,35 +7,38 @@ import (
 	"strings"
 )
 
-var errEfficiency = errors.New("Efficiency requires AV1 or VP9 video. Try another quality or codec setting.")
-
-func (d download) finishVideo(ctx context.Context, bin, dir, path string, sourceMP4 bool) (string, error) {
+func (d download) finishVideo(ctx context.Context, bin, dir, path string, split bool) (string, error) {
 	ext := strings.ToLower(filepath.Ext(path))
+	if !split {
+		// No new container is needed. Preserve the site's file even when
+		// its codec pairing differs from the one we would use for a merge.
+		tracks, err := readTracks(ctx, bin, dir, path)
+		if err != nil {
+			return "", err
+		}
+		if len(tracks.video) == 0 && (len(tracks.audio) == 0 || (d.Codec != "" && d.Codec != "Automatic") || (ext != ".mp4" && ext != ".mkv")) {
+			return "", errors.New("Downloaded file has no video track.")
+		}
+		return path, nil
+	}
 	if ext != ".mp4" && ext != ".mkv" {
-		return "", errors.New("Expected an MP4 or MKV video in the download directory.")
+		return "", errors.New("Unexpected merged video container.")
 	}
 	tracks, err := probeMedia(ctx, bin, dir, path)
 	if err != nil {
 		return "", err
 	}
-	// Automatic also supports an audio-only source in a media container.
-	if len(tracks.video) == 0 && (len(tracks.audio) == 0 || (d.Codec != "" && d.Codec != "Automatic")) {
-		return "", errors.New("Downloaded file has no video track.")
+	if len(tracks.video) == 0 {
+		return "", errors.New("Merged file has no video track.")
 	}
-	if d.Codec == "Efficiency" && !allCodecs(tracks.video, "av1", "vp9") {
-		return "", errEfficiency
-	}
-
-	// yt-dlp can stage an MP4 as Matroska for subtitles, or merge
-	// separate streams into MP4. The original video determines eligibility.
 	// Limit MP4 to common player combinations. VP9 in MP4, for example,
 	// can be muxed by FFmpeg but fails to play on some desktop players.
-	mp4 := sourceMP4 && allCodecs(tracks.video, "h264", "hevc", "av1") && allCodecs(tracks.audio, "aac")
+	mp4 := allCodecs(tracks.video, "h264", "hevc", "av1") && allCodecs(tracks.audio, "aac")
 	if ext == ".mp4" {
 		mp4 = mp4 && allCodecs(tracks.subtitles, "mov_text")
 	} else {
 		// Keep styled and bitmap subtitles in Matroska.
-		mp4 = mp4 && allCodecs(tracks.subtitles, "subrip")
+		mp4 = mp4 && allCodecs(tracks.subtitles, "subrip", "webvtt")
 	}
 	target := ".mkv"
 	if mp4 {

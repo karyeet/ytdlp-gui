@@ -356,6 +356,13 @@ func TestDesktopCodecFormats(t *testing.T) {
 			choices[1],
 		}},
 		{"Efficiency", "Best", "av1", choices},
+		{"Efficiency", "Best", "hevc", choices[:2]},
+		{"Efficiency", "Best", "avc", choices[:1]},
+		{"Efficiency", "720p", "low", choices},
+		{"Efficiency", "Best", "fallback", []map[string]any{
+			{"format_id": "other", "vcodec": "unknown", "acodec": "mp4a", "height": 360, "ext": "mp4", "url": "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(codecSample("fallback", "avc1", "mp4a"))},
+		}},
+		{"Efficiency", "Best", "split", []map[string]any{stream("split", "avc1", "none", 720, 400), stream("aac", "none", "mp4a", 0, 128)}},
 		{"Efficiency", "Best", "vp9", choices[:3]},
 		{"Automatic", "Best", "ranked", ranked},
 		{"Efficiency", "Best", "vp9", ranked},
@@ -387,31 +394,27 @@ func TestDesktopCodecFormats(t *testing.T) {
 			if err != nil || !bytes.Contains(payload, []byte("sample-"+tc.want+"!")) {
 				t.Fatalf("wrong source stream for %s: %v", tc.want, err)
 			}
+			// Split sources have a video-only winning format. All combined
+			// samples here originate in MP4 and must stay there.
 			ext := ".mp4"
-			if tc.want == "split" {
-				probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", file)
-				out, err := probe.Output()
-				if err != nil || !slices.Equal(strings.Fields(string(out)), []string{"h264", "aac"}) {
-					t.Fatalf("expected H.264 and AAC: %q %v", out, err)
-				}
-			}
-			if tc.want == "hevc-opus" {
-				ext = ".mkv"
-			}
-			if tc.want == "opus" {
-				ext = ".mkv"
-				probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", file)
-				out, err := probe.Output()
-				if err != nil || !slices.Equal(strings.Fields(string(out)), []string{"h264", "opus"}) {
-					t.Fatalf("expected original H.264 and Opus: %q %v", out, err)
+			for _, f := range tc.formats {
+				if f["format_id"] == tc.want && f["acodec"] == "none" {
+					switch tc.want {
+					case "vp9":
+						ext = ".mkv"
+					case "opus":
+						ext = ".mkv"
+						checkVideoTracks(t, file, "mkv", "h264 opus matroska")
+					case "split":
+						checkVideoTracks(t, file, "mp4", "h264 aac mp4")
+					}
 				}
 			}
 			if tc.want == "vp9" {
-				ext = ".mkv"
 				probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name:format=format_name", "-of", "csv=p=0", file)
 				out, err := probe.Output()
-				if err != nil || !bytes.Contains(out, []byte("vp9")) || !bytes.Contains(out, []byte("matroska")) {
-					t.Fatalf("expected VP9 in Matroska: %q %v", out, err)
+				if err != nil || !bytes.Contains(out, []byte("vp9")) || (ext == ".mkv") != bytes.Contains(out, []byte("matroska")) {
+					t.Fatal("unexpected VP9 container", ext, string(out), err)
 				}
 			}
 			if filepath.Ext(file) != ext {
@@ -424,20 +427,26 @@ func TestDesktopCodecFormats(t *testing.T) {
 func TestDesktopCodecSubtitles(t *testing.T) {
 	usePackagedTools(t)
 	for _, tc := range []struct{ mode, id, video, audio, want string }{
-		{"Automatic", "vp9", "vp09", "mp4a", "matroska vp9 aac subrip"},
+		{"Automatic", "vp9", "vp09", "mp4a", "mp4 vp9 aac mov_text"},
 		{"Automatic", "clean", "avc1", "mp4a", "mp4 h264 aac mov_text"},
-		{"Highest bitrate", "vp9", "vp09", "mp4a", "matroska vp9 aac subrip"},
-		{"Efficiency", "vp9", "vp09", "mp4a", "matroska vp9 aac subrip"},
-		{"Compatibility", "vp9", "vp09", "mp4a", "matroska vp9 aac subrip"},
+		{"Automatic", "webm", "vp09", "opus", "webm vp9 opus webvtt"},
+		{"Highest bitrate", "vp9", "vp09", "mp4a", "mp4 vp9 aac mov_text"},
+		{"Efficiency", "vp9", "vp09", "mp4a", "mp4 vp9 aac mov_text"},
+		{"Compatibility", "vp9", "vp09", "mp4a", "mp4 vp9 aac mov_text"},
 		{"Compatibility", "clean", "avc1", "mp4a", "mp4 h264 aac mov_text"},
-		{"Compatibility", "opus", "avc1", "opus", "matroska h264 opus subrip"},
+		{"Compatibility", "opus", "avc1", "opus", "mp4 h264 opus mov_text"},
 	} {
 		t.Run(tc.mode+"/"+tc.id, func(t *testing.T) {
 			data := codecSample(tc.id, tc.video, tc.audio)
+			ext := "mp4"
+			if tc.id == "webm" {
+				ext = "webm"
+				data = sampleContainer(t, data, ext)
+			}
 			loadFixture(t, map[string]any{
-				"extractor": "generic", "extractor_key": "Generic", "id": "subtitles", "title": "Embedded", "ext": "mp4",
+				"extractor": "generic", "extractor_key": "Generic", "id": "subtitles", "title": "Embedded", "ext": ext,
 				"vcodec": tc.video, "acodec": tc.audio, "height": 360,
-				"url":       "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(data),
+				"url":       "data:video/" + ext + ";base64," + base64.StdEncoding.EncodeToString(data),
 				"subtitles": map[string]any{"en": []map[string]string{{"ext": "srt", "data": "1\n00:00:00,000 --> 00:00:00,750\nHello\n\n"}}},
 			})
 			w, finish := downloadWindow(t)
@@ -446,6 +455,9 @@ func TestDesktopCodecSubtitles(t *testing.T) {
 			submitLink(t, w)
 			finish()
 			path := w.jobs[0].file
+			if filepath.Ext(path) != "."+ext {
+				t.Fatal("changed container", path)
+			}
 			probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name:stream_tags=language:format=format_name", "-of", "csv=p=0", path)
 			out, err := probe.Output()
 			for _, want := range strings.Fields(tc.want + " eng") {
@@ -457,27 +469,62 @@ func TestDesktopCodecSubtitles(t *testing.T) {
 	}
 }
 
-func TestDesktopMissingCodec(t *testing.T) {
+// Missing codec or height metadata must not exclude the only source.
+// Even a video with no accompanying audio can be a valid download.
+func TestDesktopSparseVideo(t *testing.T) {
 	usePackagedTools(t)
-	for _, tc := range []struct{ mode, video, audio, want string }{
-		{"Efficiency", "h264", "aac", "AV1"},
-	} {
-		t.Run(tc.mode+"/"+tc.video, func(t *testing.T) {
-			loadFixture(t, map[string]any{
-				"extractor": "generic", "extractor_key": "Generic", "id": "test", "title": "Test",
-				"ext": "mp4", "url": "data:video/mp4;base64,dGVzdA==", "vcodec": tc.video, "acodec": tc.audio,
+	for _, profile := range ytdlp.CodecFormats {
+		for _, audio := range []string{"mp4a", "none"} {
+			t.Run(profile+"/"+audio, func(t *testing.T) {
+				data := codecSample("sparse", "avc1", audio)
+				loadFixture(t, map[string]any{
+					"extractor": "generic", "extractor_key": "Generic", "id": "sparse", "title": "Sparse",
+					"ext": "mp4", "vcodec": "unknown", "acodec": audio,
+					"url": "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(data),
+				})
+				w, finish := downloadWindow(t)
+				w.codec.SetSelected(profile)
+				w.quality.SetSelected("720p")
+				submitLink(t, w)
+				finish()
+				out, err := os.ReadFile(w.jobs[0].file)
+				if err != nil || !bytes.Equal(out, data) {
+					t.Fatal("lost original source", err)
+				}
 			})
-			folder := t.TempDir()
-			d := download{Media: "Video", Format: "MP4", Quality: "Best", Codec: tc.mode, Link: "https://example.org/video", Folder: folder}
-			err := d.run(t.Context(), func(ytdlp.Progress) {})
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("wanted actionable codec error, got %v", err)
+		}
+	}
+}
+
+// Complete files must stay in their source containers, even when the
+// profile would choose a different container for two separate streams.
+func TestDesktopOriginalVideo(t *testing.T) {
+	usePackagedTools(t)
+	for _, tc := range []struct{ ext, video, audio string }{
+		{"mp4", "vp09", "mp4a"},
+		{"mp4", "avc1", "opus"},
+		{"webm", "vp09", "opus"},
+		{"mkv", "avc1", "mp4a"},
+		{"mov", "avc1", "mp4a"},
+	} {
+		t.Run(tc.ext+"/"+tc.video, func(t *testing.T) {
+			data := codecSample("source", tc.video, tc.audio)
+			if tc.ext != "mp4" {
+				data = sampleContainer(t, data, tc.ext)
 			}
-			if _, retry := err.(downloadFailure); retry {
-				t.Error("unavailable codec should not be retried")
-			}
-			if files, err := os.ReadDir(folder); err != nil || len(files) != 0 {
-				t.Fatal("published unsupported video", files, err)
+			loadFixture(t, map[string]any{
+				"extractor": "generic", "extractor_key": "Generic", "id": "original", "title": "Original",
+				"ext": tc.ext, "vcodec": tc.video, "acodec": tc.audio, "height": 720,
+				"url": "data:video/" + tc.ext + ";base64," + base64.StdEncoding.EncodeToString(data),
+			})
+			w, finish := downloadWindow(t)
+			w.codec.SetSelected("Efficiency")
+			submitLink(t, w)
+			finish()
+			file := w.jobs[0].file
+			out, err := os.ReadFile(file)
+			if err != nil || filepath.Ext(file) != "."+tc.ext || !bytes.Equal(data, out) {
+				t.Fatalf("original %s file was changed: %s (%v)", tc.ext, file, err)
 			}
 		})
 	}
@@ -507,7 +554,7 @@ func TestDesktopOriginalAudioContainer(t *testing.T) {
 }
 
 // The provider advertises only the first audio stream. Check that a
-// second Opus stream and embedded MP4 captions both survive the move.
+// second Opus stream and embedded MP4 captions survive intact.
 func TestDesktopSecondaryAudio(t *testing.T) {
 	usePackagedTools(t)
 	dir := t.TempDir()
@@ -539,11 +586,7 @@ func TestDesktopSecondaryAudio(t *testing.T) {
 	submitLink(t, w)
 	finish()
 	path := w.jobs[0].file
-	probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix), "-v", "error", "-show_entries", "stream=codec_name:format=format_name", "-of", "default=nw=1:nk=1", path)
-	out, err := probe.Output()
-	if err != nil || filepath.Ext(path) != ".mkv" || !slices.Equal(strings.Fields(string(out)), []string{"h264", "aac", "opus", "subrip", "matroska,webm"}) {
-		t.Fatalf("unexpected movie %s: %q, %v", path, out, err)
-	}
+	checkVideoTracks(t, path, "mp4", "h264 aac opus mov_text mp4")
 }
 
 func sampleContainer(t *testing.T, mp4 []byte, ext string) []byte {
@@ -564,8 +607,7 @@ func sampleContainer(t *testing.T, mp4 []byte, ext string) []byte {
 	return data
 }
 
-// The same H.264/AAC tracks in MP4 and Matroska both pass through
-// MKV for subtitles, so the post-processed filename is ambiguous.
+// Adding subtitles must preserve the original video container.
 func TestDesktopSourceContainer(t *testing.T) {
 	usePackagedTools(t)
 	mp4 := codecSample("source", "avc1", "mp4a")
@@ -573,8 +615,8 @@ func TestDesktopSourceContainer(t *testing.T) {
 	for _, tc := range []struct{ profile, ext, subs, want string }{
 		{"Automatic", "mkv", "", "h264 aac matroska"},
 		{"Compatibility", "mkv", "", "h264 aac matroska"},
-		{"Automatic", "mkv", "en", "h264 aac subrip matroska"},
-		{"Compatibility", "mkv", "en", "h264 aac subrip matroska"},
+		{"Automatic", "mkv", "en", "h264 aac webvtt matroska"},
+		{"Compatibility", "mkv", "en", "h264 aac webvtt matroska"},
 		{"Highest bitrate", "mp4", "en", "h264 aac mov_text mp4"},
 	} {
 		t.Run(tc.profile+"/"+tc.ext+"/"+tc.subs, func(t *testing.T) {
@@ -603,8 +645,8 @@ func TestDesktopSourceContainer(t *testing.T) {
 func TestDesktopSplitSource(t *testing.T) {
 	usePackagedTools(t)
 	for _, tc := range []struct{ ext, video, audio, want string }{
-		{"webm", "vp09", "opus", "vp9 opus matroska"},
-		{"mkv", "avc1", "mp4a", "h264 aac matroska"},
+		{"webm", "vp09", "opus", "vp9 opus webvtt matroska"},
+		{"mkv", "avc1", "mp4a", "h264 aac mov_text mp4"},
 	} {
 		t.Run(tc.ext, func(t *testing.T) {
 			video := sampleContainer(t, codecSample("split", tc.video, "none"), tc.ext)
@@ -616,15 +658,21 @@ func TestDesktopSplitSource(t *testing.T) {
 			}
 			loadFixture(t, map[string]any{
 				"extractor": "generic", "extractor_key": "Generic", "id": "split", "title": "Split",
+				"subtitles": map[string]any{"en": []map[string]string{{"ext": "srt", "data": "1\n00:00:00,000 --> 00:00:00,750\nHello\n\n"}}},
 				"formats": []map[string]any{
 					{"format_id": "video", "vcodec": tc.video, "acodec": "none", "ext": tc.ext, "height": 720, "url": "data:video/" + tc.ext + ";base64," + base64.StdEncoding.EncodeToString(video)},
 					{"format_id": "audio", "vcodec": "none", "acodec": tc.audio, "ext": audioExt, "url": "data:audio/" + audioExt + ";base64," + base64.StdEncoding.EncodeToString(audio)},
 				}})
 			w, finish := downloadWindow(t)
 			w.codec.SetSelected("Compatibility")
+			selectLanguages(t, w, "en")
 			submitLink(t, w)
 			finish()
-			checkVideoTracks(t, w.jobs[0].file, "mkv", tc.want)
+			wantExt := "mkv"
+			if tc.audio == "mp4a" {
+				wantExt = "mp4"
+			}
+			checkVideoTracks(t, w.jobs[0].file, wantExt, tc.want)
 		})
 	}
 }

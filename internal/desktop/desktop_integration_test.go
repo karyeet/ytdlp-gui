@@ -323,8 +323,8 @@ func TestLiveYouTube(t *testing.T) {
 		t.Fatal("saved file identity could not be verified")
 	}
 	ext := filepath.Ext(j.file)
-	if (ext != ".mp4" && ext != ".mkv") || j.bytes == 0 {
-		t.Fatal("expected a nonempty MP4 or MKV")
+	if (ext != ".mp4" && ext != ".mkv" && ext != ".webm") || j.bytes == 0 {
+		t.Fatal("expected a nonempty MP4, WebM or MKV")
 	}
 	probe := exec.CommandContext(t.Context(), filepath.Join(bundleDir, "ffprobe"+tools.ExecutableSuffix),
 		"-v", "error", "-show_entries", "stream=codec_type,codec_name,height", "-of", "json", j.file)
@@ -345,9 +345,6 @@ func TestLiveYouTube(t *testing.T) {
 		case "audio":
 			audio = true
 		case "video":
-			if stream.Codec == "vp9" && ext != ".mkv" {
-				t.Fatal("VP9 was saved outside MKV")
-			}
 			if stream.Height <= 0 || stream.Height > 360 {
 				t.Fatal("video does not respect the quality selection")
 			}

@@ -31,11 +31,11 @@ cd "$work/ffmpeg-9.1"
   --disable-ffplay --disable-avdevice --disable-network --disable-debug --disable-x86asm \
   --enable-small --enable-libmp3lame --extra-cflags="-I$work/local/include" \
   --extra-ldflags="-L$work/local/lib" --enable-protocol=file,pipe,fd \
-  --enable-demuxer=mov,matroska,ogg,mp3,aac,wav,flac,mpegts,flv,webvtt,srt,ass \
-  --enable-muxer=mp4,ipod,mov,matroska,webm,mp3,ogg,opus,adts,flac,srt \
-  --enable-decoder=aac,aac_latm,mp3,mp3float,vorbis,opus,flac,pcm_s16le,ac3,eac3,alac,webvtt,subrip,srt,ass,ssa,movtext \
-  --enable-encoder=aac,libmp3lame,movtext,subrip,srt --enable-filter=aresample \
-  --enable-parser=h264,hevc,vp8,vp9,av1,aac,aac_latm,mpegaudio,opus,vorbis,flac \
+  --enable-demuxer=mov,matroska,ogg,mp3,aac,wav,flac,mpegts,mpegps,mpegvideo,avi,flv,webvtt,srt,ass \
+  --enable-muxer=mp4,ipod,mov,matroska,webm,mp3,ogg,opus,adts,flac,srt,webvtt \
+  --enable-decoder=vp9,aac,aac_latm,mp3,mp3float,vorbis,opus,flac,pcm_s16le,ac3,eac3,alac,webvtt,subrip,srt,ass,ssa,movtext \
+  --enable-encoder=aac,libmp3lame,movtext,subrip,srt,webvtt --enable-filter=aresample \
+  --enable-parser=mpegvideo,h264,hevc,vp8,vp9,av1,aac,aac_latm,mpegaudio,opus,vorbis,flac \
   --enable-bsf=aac_adtstoasc,extract_extradata,h264_mp4toannexb,hevc_mp4toannexb
 make -j"$jobs" ffmpeg"$ext" ffprobe"$ext"
 mkdir -p "$dest/tools" "$dest/licenses"

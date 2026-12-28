@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/karyeet/ytdlp-gui/internal/localfs"
 	"github.com/karyeet/ytdlp-gui/internal/tools"
@@ -116,13 +115,13 @@ func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, bin, dir string
 	}
 	defer output.Close()
 	var result string
-	var sourceMP4 bool
+	var split bool
 	files := 0
 	haveCover := false
 	failure, readErr := ytdlp.ReadProgress(output, func(p ytdlp.Progress) {
 		if p.File != "" {
 			files++
-			result, sourceMP4 = p.File, p.SourceMP4
+			result, split = p.File, p.Split
 			p.File, p.Title = "", ""
 		}
 		if filepath.IsLocal(p.CoverPath) {
@@ -151,9 +150,6 @@ func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, bin, dir string
 	case readErr != nil:
 		return readErr
 	case err != nil && failure != "":
-		if d.Media == "Video" && d.Codec == "Efficiency" && strings.Contains(failure, "Requested format is not available") {
-			return errEfficiency
-		}
 		return downloadFailure(failure)
 	case err != nil:
 		return downloadFailure("yt-dlp: " + err.Error())
@@ -161,7 +157,7 @@ func (d download) runCommand(ctx context.Context, cmd *exec.Cmd, bin, dir string
 		return errors.New("Expected one completed download.")
 	}
 	if d.Media == "Video" {
-		result, err = d.finishVideo(ctx, bin, dir, result, sourceMP4)
+		result, err = d.finishVideo(ctx, bin, dir, result, split)
 	} else {
 		result, err = d.finishAudio(ctx, bin, dir, result)
 	}

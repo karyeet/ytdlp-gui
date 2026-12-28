@@ -44,7 +44,11 @@ func fakeDownloader(mode string) int {
 		return 8
 	}
 	work, _ := os.Getwd()
-	emit("source", "mp4")
+	if mode == "merge" {
+		fmt.Println("split:yes")
+	} else {
+		fmt.Println("split:no")
+	}
 	save := func() int {
 		name := "song.mp4"
 		if mode == "wrongformat" {
@@ -138,7 +142,7 @@ func fakeDownloader(mode string) int {
 			return 5
 		}
 		return save()
-	case "save", "wrongformat":
+	case "save", "wrongformat", "merge":
 		emit("title", "My song")
 		fmt.Println("progress:42%")
 		return save()
@@ -519,7 +523,7 @@ func TestVideoOutputMismatch(t *testing.T) {
 		t.Fatal("invalid subtitle selector not rejected", err)
 	}
 	d.Subtitles = ""
-	if err := d.run(t.Context(), func(ytdlp.Progress) {}); err == nil || !strings.Contains(err.Error(), "MP4") {
+	if err := d.run(t.Context(), func(ytdlp.Progress) {}); err == nil || !strings.Contains(err.Error(), "container") {
 		t.Fatal("WebM reported as MP4", err)
 	}
 	if files, err := os.ReadDir(d.Folder); err != nil || len(files) != 0 {

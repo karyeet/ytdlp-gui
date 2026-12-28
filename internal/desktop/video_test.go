@@ -39,7 +39,8 @@ func TestPresetVideoFiles(t *testing.T) {
 		{"Efficiency", "av1", "aac", ".mp4"},
 		{"Efficiency", "av1", "opus", ".mkv"},
 		{"Efficiency", "vp9", "aac", ".mkv"},
-		{"Efficiency", "h264", "aac", ""},
+		{"Efficiency", "h264", "aac", ".mp4"},
+		{"Efficiency", "hevc", "aac", ".mp4"},
 		{"Highest bitrate", "hevc", "aac", ".mp4"},
 		{"Highest bitrate", "vp9", "aac", ".mkv"},
 		{"Highest bitrate", "av1", "aac", ".mp4"},
@@ -202,7 +203,7 @@ func TestPresetRunner(t *testing.T) {
 		d.Format = "MP4"
 		err := d.run(t.Context(), func(ytdlp.Progress) {})
 		var failure downloadFailure
-		if err == nil || errors.As(err, &failure) != (mode != "Efficiency") {
+		if err == nil || !errors.As(err, &failure) {
 			t.Fatal(mode, err)
 		}
 	}
@@ -271,5 +272,53 @@ func TestTemporaryMKVFallback(t *testing.T) {
 				t.Fatal("lost compatible MKV", got, err)
 			}
 		})
+	}
+}
+
+func TestSingleFilesKeepTheirContainer(t *testing.T) {
+	old := mediaTool
+	t.Cleanup(func() { mediaTool = old })
+	for _, tc := range []struct{ ext, format, video, audio string }{
+		{"mp4", "mov,mp4", "vp9", "opus"}, {"webm", "matroska,webm", "vp9", "opus"}, {"mkv", "matroska,webm", "h264", "aac"},
+		{"flv", "flv", "flv1", "mp3"}, {"mov", "mov,mp4", "prores", "pcm_s16le"}, {"ts", "mpegts", "mpeg2video", "mp2"},
+		{"3gp", "mov,mp4,m4a,3gp", "h263", "amr_nb"}, {"avi", "avi", "msmpeg4v3", "mp3"}, {"mpeg", "mpeg", "mpeg1video", "mp2"},
+		{"mpg", "mpeg", "mpeg2video", "mp2"}, {"m4v", "mov,mp4", "h264", "aac"},
+	} {
+		t.Run(tc.ext, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "original."+tc.ext)
+			if err := os.WriteFile(path, []byte("source"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			mediaTool = func(_ context.Context, _, _, name string, args ...string) ([]byte, error) {
+				if name != "ffprobe" || args[len(args)-1] != path {
+					t.Fatal("rewrote original", name, args)
+				}
+				return testStreams(tc.format, "video/"+tc.video, "audio/"+tc.audio), nil
+			}
+			for _, mode := range ytdlp.CodecFormats {
+				d := download{Media: "Video", Codec: mode, Format: "Auto"}
+				if got, err := d.finishVideo(t.Context(), "bin", dir, path, false); err != nil || got != path {
+					t.Fatal(mode, got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestSingleFileSafety(t *testing.T) {
+	old := mediaTool
+	t.Cleanup(func() { mediaTool = old })
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file.webm")
+	if err := os.WriteFile(path, []byte("file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d := download{Media: "Video", Codec: "Automatic"}
+	for _, data := range [][]byte{testStreams("mp4", "video/vp9"), testStreams("matroska"), testStreams("matroska", "audio/opus"), testStreams("matroska", "video/")} {
+		mediaTool = func(context.Context, string, string, string, ...string) ([]byte, error) { return data, nil }
+		if got, err := d.finishVideo(t.Context(), "bin", dir, path, false); err == nil || got != "" {
+			t.Fatalf("invalid native video accepted: %s", data)
+		}
 	}
 }

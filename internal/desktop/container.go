@@ -47,13 +47,14 @@ func allCodecs(tracks []string, allowed ...string) bool {
 
 // ffprobe groups related container formats under one demuxer.
 var demuxers = map[string]string{
-	".mp4": "mp4", ".m4a": "mp4",
+	".mp4": "mp4", ".m4a": "mp4", ".mov": "mov", ".m4v": "mp4", ".3gp": "3gp",
+	".flv": "flv", ".avi": "avi", ".mpeg": "mpeg", ".mpg": "mpeg", ".ts": "mpegts",
 	".mkv": "matroska", ".mka": "matroska", ".webm": "matroska", ".weba": "matroska",
 	".ogg": "ogg", ".oga": "ogg", ".opus": "ogg",
 	".mp3": "mp3", ".flac": "flac", ".wav": "wav", ".aac": "aac",
 }
 
-func probeMedia(ctx context.Context, bin, dir, path string) (mediaTracks, error) {
+func readTracks(ctx context.Context, bin, dir, path string) (mediaTracks, error) {
 	var tracks mediaTracks
 	ext := strings.ToLower(filepath.Ext(path))
 	if !validate.OutputPath(dir, path) || demuxers[ext] == "" {
@@ -82,6 +83,9 @@ func probeMedia(ctx context.Context, bin, dir, path string) (mediaTracks, error)
 		return tracks, errors.New("Media container does not match its file extension.")
 	}
 	for _, track := range info.Streams {
+		if (track.Kind == "video" || track.Kind == "audio" || track.Kind == "subtitle") && (track.Codec == "" || track.Codec == "unknown") {
+			return tracks, errors.New("Could not identify a media codec.")
+		}
 		switch track.Kind {
 		case "video":
 			if track.Disposition.Attached == 1 && (track.Codec == "mjpeg" || track.Codec == "png") {
@@ -97,6 +101,17 @@ func probeMedia(ctx context.Context, bin, dir, path string) (mediaTracks, error)
 			return tracks, errors.New("Unrecognized media track.")
 		}
 	}
+	return tracks, nil
+}
+
+// Constrain conversions to codecs supported by our muxers. An original
+// file can contain other codecs that we never need to write ourselves.
+func probeMedia(ctx context.Context, bin, dir, path string) (mediaTracks, error) {
+	tracks, err := readTracks(ctx, bin, dir, path)
+	if err != nil {
+		return tracks, err
+	}
+	ext := strings.ToLower(filepath.Ext(path))
 	// Accept only known Matroska mappings, plus MP4 timed text which we
 	// can convert to SubRip when moving from MP4 to Matroska.
 	if !allCodecs(tracks.video, "h264", "hevc", "av1", "vp8", "vp9", "mpeg1video", "mpeg2video", "mpeg4", "theora", "ffv1", "prores", "mjpeg", "dirac", "jpeg2000", "vvc") ||
